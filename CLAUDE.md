@@ -14,19 +14,21 @@ Core logic: `src/clusterdiff/compare.py`.
 ## Before calling a change done
 
 ```sh
-uv run ruff format
 uv run ruff check
 uv run pyright
 uv run pytest
 ```
 
-All four must be clean.
+All three must be clean.
 
 ## Conventions
 
 - **pyright strict**: full annotations, no `Any`, no `cast` or `# type: ignore` to silence errors.
   Fix the types instead. Image arrays are `RGBImage` / `BoolMask` from `compare.py`.
-- **ruff**: no `# noqa`. If a rule is wrong for this project, discuss removing it from `pyproject.toml`.
+- **No auto-formatter** (no `ruff format`, no Black): Python's indentation is already syntax,
+  and hand alignment (e.g. of `=` in a block of assignments) is intentional. Keep the existing
+  layout; don't reflow or "tidy" code that isn't part of the change.
+- **ruff** is used as a linter only: no `# noqa`. If a rule is wrong for this project, discuss removing it from `pyproject.toml`.
 - Runtime dependencies stay minimal: NumPy and Pillow only.
 - Algorithm tests use small synthetic arrays built inside the test, so each test reads as a spec.
   Test names describe behaviour (`test_scattered_noise_matches_...`).

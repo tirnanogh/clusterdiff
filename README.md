@@ -58,6 +58,35 @@
      - pytest-mpl: a single RMS tolerance over the whole image.
      clusterdiff complements them: it can compare the screenshots those tools take. -->
 
+## Choosing the options
+
+No single setting suits every image. Charts with 1-pixel grid lines, pages rendered by different
+browsers and icons with small curved shapes each need a different trade-off. The options can
+therefore be set per comparison: a test suite can keep a strict setting for most images and
+loosen it only where a renderer is known to be noisy.
+
+The rule behind every recommendation below: **a setting is only usable if it catches every real
+change.** Tolerating noise comes second. The figures come from the [benchmark](benchmark/results.md)
+(20 generated charts, 110 real changes, 80 noise variants).
+
+| Context | Options | Why |
+|---|---|---|
+| Charts with thin lines that matter (grid lines, axes, 1 px separators) | `strip_width=1, shift_tolerance=1` | A 1 px strip catches a missing grid line; the shift check forgives a line that only moved by 1 px. Caught all 110 changes and tolerated the whole image moving by 1 px. |
+| Small curved shapes: markers, dots, icons | `cluster_rule="connected", min_group_pixels=20, shift_tolerance=1` | Judges a change by its size, not its shape, so a ring or a removed marker is caught even though no straight strip fits in it. Also caught all 110 changes. |
+| Same image could shift by a pixel (a different browser, a margin or a scrollbar) | add `shift_tolerance=1` to any setting | Content that moved as a whole is forgiven; content that changed is not. |
+| Renderers that blend edges differently (pixel snapping, sub-pixel positions) | `strip_width=3, shift_tolerance=1` | Tolerates edges blended over two pixels (56 of the 80 noise variants passed), **but misses faint 1 px lines and some small markers.** Use it only where those cannot regress, or mask them. |
+| Noise that looks like dithering or a checkerboard | window rule (the default), or `group_diagonals=False` | Scattered pixels never fill a window. With the connected rule, diagonal neighbours would join them into one big group. |
+| Large or very noisy images, no shift tolerance needed | `method="vectorized"` | Same result as the default scan; the cost depends on the image size, not the number of differences. |
+
+Two settings deserve care in every context:
+
+- **`color_tolerance`** (default 25, per RGB channel). Anything below it is invisible to every
+  other option. A light-grey grid line on white differs by about 36 levels, so a tolerance of 40
+  would miss its removal.
+- **Text drawn by a different font engine** (hinting on or off, another OS) changes glyph shapes,
+  not just their position. No option tolerates that without also missing changed text. Keep the
+  font rendering fixed between runs, or mask text that is expected to change.
+
 ## Usage
 
 <!-- Python API, CLI, batch mode over folders, HTML report. -->

@@ -17,6 +17,7 @@ from typing import Literal
 from PIL import Image
 from pixelmatch.contrib.PIL import pixelmatch
 
+from benchmark.categories import GROUP, NOISE_GROUPS, REGRESSION_GROUPS, Group, verdict
 from benchmark.charts import NOISE, REGRESSIONS, Kind, applies, base_chart, render
 from clusterdiff.compare import Options, compare
 
@@ -37,6 +38,10 @@ CLUSTERDIFF_SETTINGS: dict[str, Options] = {
     "clusterdiff group 20 px, 4 neighbours, shift 1": Options(
         cluster_rule="connected", min_group_pixels=20, group_diagonals=False, shift_tolerance=1
     ),
+    "clusterdiff strip 4, shift 1": Options(strip_width=4, shift_tolerance=1),
+    "clusterdiff strip 1, shift 1, grey 120": Options(strip_width=1, shift_tolerance=1, grey_tolerance=120),
+    "clusterdiff strip 1, shift 1, grey 255": Options(strip_width=1, shift_tolerance=1, grey_tolerance=255),
+    "clusterdiff strip 4, shift 1, grey 255": Options(strip_width=4, shift_tolerance=1, grey_tolerance=255),
 }
 PIXEL_BUDGETS = (0, 100, 500, 2000)
 """maxDiffPixels values tried for pixelmatch. Playwright's default is 0."""
@@ -95,38 +100,50 @@ def is_correct(outcome: Outcome, method: str) -> bool:
     return passes(outcome, method) == (outcome.pair.category == "noise")
 
 
+def group_counts(outcomes: list[Outcome], method: str) -> tuple[dict[Group, int], dict[Group, int]]:
+    """Correct answers and totals per group, for one method."""
+    correct: dict[Group, int] = {g: 0 for g in (*REGRESSION_GROUPS, *NOISE_GROUPS)}
+    total: dict[Group, int] = {g: 0 for g in (*REGRESSION_GROUPS, *NOISE_GROUPS)}
+    for o in outcomes:
+        group = GROUP[o.pair.variant]
+        total[group] += 1
+        correct[group] += is_correct(o, method)
+    return correct, total
+
+
 def report(outcomes: list[Outcome]) -> str:
     methods = method_names()
-    noise = [o for o in outcomes if o.pair.category == "noise"]
-    regressions = [o for o in outcomes if o.pair.category == "regression"]
+    groups: list[Group] = [*REGRESSION_GROUPS, *NOISE_GROUPS]
+    n_noise = sum(o.pair.category == "noise" for o in outcomes)
 
     lines = [
         "# Benchmark results",
         "",
         f"{len({(o.pair.kind, o.pair.seed) for o in outcomes})} generated charts "
-        f"({', '.join(KINDS)}), {len(noise)} noise pairs, {len(regressions)} regression pairs.",
+        f"({', '.join(KINDS)}), {n_noise} noise pairs, {len(outcomes) - n_noise} regression pairs.",
         "",
         "## Summary",
         "",
-        "A method is only usable if it catches every regression; noise tolerance comes second.",
+        "Regressions (caught, want all): **core** must always be caught; a removed **thin line** too, "
+        "except by a setting that tolerates text noise. Noise (passed): **anti-aliasing** matters most, "
+        "**text** only for text-tolerant settings, a **whole-image shift** is a bonus.",
         "",
-        "| Method | Regressions caught (must be all) | Noise passed |",
-        "|---|---|---|",
+        "| Method | Usable | " + " | ".join(groups) + " |",
+        "|---|---|" + "---|" * len(groups),
     ]
     for m in methods:
-        ok_regr = sum(is_correct(o, m) for o in regressions)
-        ok_noise = sum(is_correct(o, m) for o in noise)
-        verdict = "**all**" if ok_regr == len(regressions) else f"{ok_regr}/{len(regressions)}"
-        lines.append(f"| {m} | {verdict} | {ok_noise}/{len(noise)} |")
+        correct, total = group_counts(outcomes, m)
+        cells = [f"{correct[g]}/{total[g]}" for g in groups]
+        lines.append(f"| {m} | {verdict(correct, total)} | " + " | ".join(cells) + " |")
 
     lines += ["", "## Correct answers per variant", ""]
-    lines.append("| Variant | " + " | ".join(methods) + " |")
-    lines.append("|---|" + "---|" * len(methods))
+    lines.append("| Variant | Group | " + " | ".join(methods) + " |")
+    lines.append("|---|---|" + "---|" * len(methods))
     for category, names in (("regression", list(REGRESSIONS)), ("noise", list(NOISE))):
         for name in names:
             group = [o for o in outcomes if o.pair.category == category and o.pair.variant == name]
             cells = [f"{sum(is_correct(o, m) for o in group)}/{len(group)}" for m in methods]
-            lines.append(f"| {category}: {name} | " + " | ".join(cells) + " |")
+            lines.append(f"| {category}: {name} | {GROUP[name]} | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
 

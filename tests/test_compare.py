@@ -1,9 +1,20 @@
 """Behaviour of the comparison, on small synthetic images written in the tests themselves."""
 
+from collections.abc import Callable
+
 import numpy as np
 import pytest
 
-from clusterdiff.compare import BoolMask, Options, RGBImage, compare, solid_windows
+from clusterdiff.compare import (
+    BoolMask,
+    Method,
+    Options,
+    RGBImage,
+    clusters_scan,
+    clusters_vectorized,
+    compare,
+    solid_windows,
+)
 
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
@@ -61,8 +72,9 @@ def test_one_pixel_edge_shift_matches() -> None:
 # --- real changes ------------------------------------------------------------------------------
 
 
-def test_solid_square_fails() -> None:
-    result = compare(blank(), with_block(blank(), 10, 10, 4, 4))
+@pytest.mark.parametrize("method", ["scan", "vectorized"])
+def test_solid_square_fails(method: Method) -> None:
+    result = compare(blank(), with_block(blank(), 10, 10, 4, 4), Options(method=method))
     assert not result.matches
     assert result.cluster_pixels == 16
 
@@ -124,11 +136,17 @@ def test_non_rgb_input_is_rejected() -> None:
 
 
 @pytest.mark.parametrize(
-    "kwargs", [{"color_tolerance": 256}, {"size_tolerance": -1}, {"square": 0}]
+    "make_options",
+    [
+        lambda: Options(color_tolerance=256),
+        lambda: Options(size_tolerance=-1),
+        lambda: Options(square=0),
+    ],
+    ids=["color_tolerance", "size_tolerance", "square"],
 )
-def test_invalid_options_are_rejected(kwargs: dict[str, int]) -> None:
+def test_invalid_options_are_rejected(make_options: Callable[[], Options]) -> None:
     with pytest.raises(ValueError):
-        Options(**kwargs)
+        make_options()
 
 
 # --- the window search itself ------------------------------------------------------------------
@@ -143,3 +161,21 @@ def test_solid_windows_finds_exact_full_windows_only() -> None:
 
 def test_solid_windows_larger_than_image_finds_nothing() -> None:
     assert not solid_windows(np.ones((3, 3), dtype=np.bool_), 4, 4).any()
+
+
+@pytest.mark.parametrize("density", [0.1, 0.5, 0.8, 0.95])
+def test_scan_and_vectorized_find_the_same_clusters(density: float) -> None:
+    """The two methods are interchangeable: same clusters on random masks of any density."""
+    rng = np.random.default_rng(seed=0)
+    windows = [(4, 4), (2, 8), (8, 2), (1, 1), (1, 30)]
+    for _ in range(20):
+        mask: BoolMask = rng.random((24, 30)) < density
+        assert np.array_equal(clusters_scan(mask, windows), clusters_vectorized(mask, windows))
+
+
+def test_scan_finds_windows_touching_the_image_borders() -> None:
+    mask: BoolMask = np.zeros((6, 6), dtype=np.bool_)
+    mask[0:4, 0:4] = True  # top-left corner
+    mask[4:6, 0:6] = True  # bottom edge, full width
+    found = clusters_scan(mask, [(4, 4), (2, 6)])
+    assert found.sum() == 16 + 12

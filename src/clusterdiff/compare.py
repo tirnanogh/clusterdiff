@@ -75,6 +75,16 @@ class Options:
     color_tolerance: int = 25
     """A pixel differs if any RGB channel differs by more than this (0-255)."""
 
+    grey_tolerance: int | None = None
+    """Tolerance used instead of ``color_tolerance`` when both pixels are neutral grey (0-255).
+
+    Meant for text noise: dark text on a light background is anti-aliased in greys, and a
+    different font engine changes those greys a lot. ``None`` (the default) treats grey like
+    any colour. Caveat: grey text that really changed, axes and light grid lines are grey too,
+    so a high value also hides their changes; when the text areas are known, an ignore mask
+    is more precise. See ``GREY_SPREAD`` for what counts as grey.
+    """
+
     size_tolerance: int = 2
     """Images whose width or height differ by more than this many pixels never match."""
 
@@ -114,6 +124,8 @@ class Options:
     def __post_init__(self) -> None:
         if not 0 <= self.color_tolerance <= 255:
             raise ValueError(f"color_tolerance must be in 0..255, got {self.color_tolerance}")
+        if self.grey_tolerance is not None and not 0 <= self.grey_tolerance <= 255:
+            raise ValueError(f"grey_tolerance must be in 0..255, got {self.grey_tolerance}")
         if self.size_tolerance < 0:
             raise ValueError(f"size_tolerance must be >= 0, got {self.size_tolerance}")
         if self.shift_tolerance < 0:
@@ -172,7 +184,7 @@ def compare(
 
     reference = reference[:height, :width]
     current = current[:height, :width]
-    diff = diff_mask(reference, current, opts.color_tolerance)
+    diff = diff_mask(reference, current, opts.color_tolerance, opts.grey_tolerance)
     if ignore is not None:
         if ignore.shape[:2] != reference_shape:
             raise ValueError(f"ignore mask shape {ignore.shape[:2]} != reference shape {reference_shape}")
@@ -200,11 +212,29 @@ def compare(
     )
 
 
-def diff_mask(a: RGBImage, b: RGBImage, color_tolerance: int) -> BoolMask:
-    """Pixels where any channel differs by more than ``color_tolerance``."""
+GREY_SPREAD = 16
+"""A pixel is neutral grey when its R, G and B values are within this of each other."""
+
+
+def diff_mask(a: RGBImage, b: RGBImage, color_tolerance: int, grey_tolerance: int | None = None) -> BoolMask:
+    """Pixels where any channel differs by more than the tolerance.
+
+    The tolerance is ``grey_tolerance`` where both pixels are neutral grey (if given), and
+    ``color_tolerance`` everywhere else.
+    """
     # int16 so that the subtraction cannot wrap around like uint8 would.
-    delta = np.abs(a.astype(np.int16) - b.astype(np.int16))
-    return np.any(delta > color_tolerance, axis=2)
+    a16, b16 = a.astype(np.int16), b.astype(np.int16)
+    delta = np.abs(a16 - b16).max(axis=2)
+    if grey_tolerance is None:
+        return delta > color_tolerance
+    both_grey = is_grey(a16) & is_grey(b16)
+    tolerance = np.where(both_grey, grey_tolerance, color_tolerance)
+    return delta > tolerance
+
+
+def is_grey(image: NDArray[np.int16]) -> BoolMask:
+    """Pixels whose R, G and B are within ``GREY_SPREAD`` of each other (white and black included)."""
+    return (image.max(axis=2) - image.min(axis=2)) <= GREY_SPREAD
 
 
 def window_moved(

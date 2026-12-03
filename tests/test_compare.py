@@ -300,3 +300,38 @@ def test_min_group_pixels_below_one_is_rejected() -> None:
     with pytest.raises(ValueError, match="min_group_pixels"):
         Options(min_group_pixels=0)
 
+
+
+# --- grey tolerance ----------------------------------------------------------------------------
+
+
+def test_grey_change_within_grey_tolerance_matches() -> None:
+    """Text anti-aliasing redrawn darker: grey to grey, tolerated by grey_tolerance."""
+    reference = with_block(blank(), 8, 8, 10, 10, color=(150, 150, 150))
+    current = with_block(blank(), 8, 8, 10, 10, color=(70, 70, 70))
+    assert not compare(reference, current).matches
+    assert compare(reference, current, Options(grey_tolerance=100)).matches
+
+
+def test_coloured_change_of_the_same_size_still_fails_with_grey_tolerance() -> None:
+    reference = with_block(blank(), 8, 8, 10, 10, color=(150, 150, 220))
+    current = with_block(blank(), 8, 8, 10, 10, color=(70, 70, 140))
+    assert not compare(reference, current, Options(grey_tolerance=100)).matches
+
+
+def test_grey_to_colour_change_uses_the_colour_tolerance() -> None:
+    reference = with_block(blank(), 8, 8, 10, 10, color=(150, 150, 150))
+    current = with_block(blank(), 8, 8, 10, 10, color=(150, 150, 220))
+    assert not compare(reference, current, Options(grey_tolerance=100)).matches
+
+
+def test_grey_tolerance_also_hides_a_removed_light_grid_line() -> None:
+    """The caveat, documented as a test: light grid lines are grey too."""
+    reference = with_block(blank(), 10, 0, 1, 32, color=(217, 217, 217))
+    assert not compare(reference, blank()).matches
+    assert compare(reference, blank(), Options(grey_tolerance=40)).matches
+
+
+def test_grey_tolerance_out_of_range_is_rejected() -> None:
+    with pytest.raises(ValueError, match="grey_tolerance"):
+        Options(grey_tolerance=300)

@@ -6,9 +6,13 @@
 
 ## The problem
 
-<!-- Thousands of chart screenshots rendered in the same pane. Font smoothing and anti-aliasing
-     change from run to run, so exact comparison is flaky, and a global "max N differing pixels"
-     budget either lets real regressions through or keeps failing on noise. -->
+<!-- Many images have no structure a test tool can target: a chart drawn as one single image is
+     only pixels (bars, axes, labels, legend), with no elements inside. So the whole image has to
+     be compared, and the parts to skip (a date, a timestamp) can only be masked by pixel region,
+     with an ignore-mask image.
+     Then font smoothing and anti-aliasing change from run to run and from machine to machine, so
+     exact comparison is flaky, and a global "max N differing pixels" budget either lets real
+     regressions through or keeps failing on noise. -->
 
 ## The idea: tolerate scattered differences, reject solid ones
 
@@ -17,10 +21,38 @@
      N×N square or a thin strip, so noise passes and small real changes still fail.
      Diagram + before/after images. -->
 
+## When to use it
+
+<!-- Common thread: images with nothing inside to target, compared across runs or machines whose
+     rendering noise varies.
+     - Canvas-based charts in web apps (Chart.js, ECharts, Plotly in WebGL mode): a <canvas> has
+       no DOM inside.
+     - Server-side or library plots: matplotlib / seaborn figures, reports rendered to PNG; a
+       plotting library's own tests.
+     - Cross-machine screenshot tests: the same page on a dev laptop and in CI differs in font
+       hinting and anti-aliasing. clusterdiff compares screenshots taken by any tool.
+     - Native and desktop apps (Qt, Swing, games): no DOM at all.
+     - Rendered documents and maps: PDF pages as images, map tiles.
+
+     When it is not the right tool:
+     - The parts can be checked as elements: DOM or text assertions are more precise.
+     - Every pixel must match: a zero pixel budget or a hash is simpler.
+     - A 1-pixel line matters: it passes as noise by default; strip_width=1 catches it, at the
+       cost of more noise.
+     - A colour drifts slightly but stays within color_tolerance: not seen as a difference. -->
+
 ## Benchmark
 
 <!-- False positives / missed regressions vs pixelmatch (Playwright's comparator)
      on generated chart images. -->
+
+## Compared with
+
+<!-- Short and factual, no knocking:
+     - Playwright toHaveScreenshot: pixelmatch with a per-pixel threshold and a global
+       maxDiffPixels / maxDiffPixelRatio budget; masks need element locators.
+     - pytest-mpl: a single RMS tolerance over the whole image.
+     clusterdiff complements them: it can compare the screenshots those tools take. -->
 
 ## Usage
 

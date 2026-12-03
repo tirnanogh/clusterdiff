@@ -34,6 +34,9 @@ CLUSTERDIFF_SETTINGS: dict[str, Options] = {
     "clusterdiff strip 3, shift 1": Options(strip_width=3, shift_tolerance=1),
     "clusterdiff group 20 px, shift 1": Options(cluster_rule="connected", min_group_pixels=20, shift_tolerance=1),
     "clusterdiff group 40 px, shift 1": Options(cluster_rule="connected", min_group_pixels=40, shift_tolerance=1),
+    "clusterdiff group 20 px, 4 neighbours, shift 1": Options(
+        cluster_rule="connected", min_group_pixels=20, group_diagonals=False, shift_tolerance=1
+    ),
 }
 PIXEL_BUDGETS = (0, 100, 500, 2000)
 """maxDiffPixels values tried for pixelmatch. Playwright's default is 0."""

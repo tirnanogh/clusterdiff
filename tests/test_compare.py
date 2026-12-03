@@ -274,6 +274,18 @@ def test_diagonal_pixels_belong_to_the_same_group() -> None:
     assert not compare(blank(), current, CONNECTED).matches
 
 
+def test_checkerboard_is_single_pixels_without_diagonals() -> None:
+    current = blank()
+    current[::2, ::2] = BLACK
+    current[1::2, 1::2] = BLACK
+    assert compare(blank(), current, replace(CONNECTED, group_diagonals=False)).matches
+
+
+def test_solid_block_is_one_group_with_or_without_diagonals() -> None:
+    current = with_block(blank(), 10, 10, 5, 5)  # 25 pixels
+    assert not compare(blank(), current, replace(CONNECTED, group_diagonals=False)).matches
+
+
 def test_line_moved_by_one_pixel_matches_with_connected_rule_and_shift_tolerance() -> None:
     reference = with_block(blank(), 10, 0, 1, 32, color=(128, 128, 128))
     current = with_block(blank(), 11, 0, 1, 32, color=(128, 128, 128))
@@ -284,3 +296,4 @@ def test_line_moved_by_one_pixel_matches_with_connected_rule_and_shift_tolerance
 def test_min_group_pixels_below_one_is_rejected() -> None:
     with pytest.raises(ValueError, match="min_group_pixels"):
         Options(min_group_pixels=0)
+

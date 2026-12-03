@@ -89,6 +89,13 @@ class Options:
     min_group_pixels: int = 20
     """Size of the connected group that makes images not match (``cluster_rule="connected"``)."""
 
+    group_diagonals: bool = True
+    """Whether diagonal neighbours touch (8 neighbours) or only up/down/left/right (4).
+
+    With diagonals, a checkerboard of scattered differences is one big group; without, it is
+    single pixels, but an anti-aliased diagonal line may also break into small pieces.
+    """
+
     shift_tolerance: int = 0
     """Forgive a cluster whose content only moved by up to this many pixels (0 = off).
 
@@ -171,7 +178,7 @@ def compare(
     forgive = moved if opts.shift_tolerance > 0 else None
     windows = _windows(opts)
     if opts.cluster_rule == "connected":
-        clusters = clusters_connected(diff, opts.min_group_pixels, forgive)
+        clusters = clusters_connected(diff, opts.min_group_pixels, forgive, diagonals=opts.group_diagonals)
     elif forgive is not None:
         clusters = clusters_scan(diff, windows, forgive)
     elif opts.method == "vectorized":
@@ -260,7 +267,10 @@ def clusters_scan(
 
 
 def clusters_connected(
-    diff: BoolMask, min_pixels: int, forgive: Callable[[int, int, int, int], bool] | None = None
+    diff: BoolMask,
+    min_pixels: int,
+    forgive: Callable[[int, int, int, int], bool] | None = None,
+    diagonals: bool = True,
 ) -> BoolMask:
     """Pixels of connected groups of at least ``min_pixels`` differing pixels.
 
@@ -268,7 +278,7 @@ def clusters_connected(
     bounding box (see ``Options.shift_tolerance``).
     """
     clusters = np.zeros_like(diff)
-    for group in connected_groups(diff):
+    for group in connected_groups(diff, diagonals):
         if len(group) < min_pixels:
             continue
         ys = [y for y, _ in group]
@@ -281,12 +291,18 @@ def clusters_connected(
     return clusters
 
 
-def connected_groups(mask: BoolMask) -> list[list[tuple[int, int]]]:
-    """Groups of True pixels that touch, diagonals included (8 neighbours), as (y, x) lists.
+NEIGHBOURS_4 = ((-1, 0), (1, 0), (0, -1), (0, 1))
+NEIGHBOURS_8 = (*NEIGHBOURS_4, (-1, -1), (-1, 1), (1, -1), (1, 1))
+
+
+def connected_groups(mask: BoolMask, diagonals: bool = True) -> list[list[tuple[int, int]]]:
+    """Groups of True pixels that touch, as (y, x) lists.
 
     A flood fill: start from a pixel not yet seen, then keep adding its touching neighbours.
-    Because diagonals count, a checkerboard of differences is one single group.
+    With ``diagonals`` (8 neighbours) a checkerboard of differences is one single group;
+    without (4 neighbours) it is single pixels.
     """
+    neighbours = NEIGHBOURS_8 if diagonals else NEIGHBOURS_4
     height, width = mask.shape
     seen = np.zeros_like(mask)
     groups: list[list[tuple[int, int]]] = []
@@ -300,11 +316,11 @@ def connected_groups(mask: BoolMask) -> list[list[tuple[int, int]]]:
         while to_visit:
             y, x = to_visit.pop()
             group.append((y, x))
-            for ny in (y - 1, y, y + 1):
-                for nx in (x - 1, x, x + 1):
-                    if 0 <= ny < height and 0 <= nx < width and mask[ny, nx] and not seen[ny, nx]:
-                        seen[ny, nx] = True
-                        to_visit.append((ny, nx))
+            for dy, dx in neighbours:
+                ny, nx = y + dy, x + dx
+                if 0 <= ny < height and 0 <= nx < width and mask[ny, nx] and not seen[ny, nx]:
+                    seen[ny, nx] = True
+                    to_visit.append((ny, nx))
         groups.append(group)
     return groups
 

@@ -9,6 +9,17 @@ windows somewhere in the image:
 * a ``strip_length`` x ``strip_width`` horizontal strip,
 * a ``strip_width`` x ``strip_length`` vertical strip.
 
+Optionally (``Options.shift_tolerance``), a solid window is forgiven when its content only
+moved: one single offset, the same for the whole window, makes it match the other image (see
+:func:`window_moved`). A line moved by 1 px is then forgiven, while a line that disappeared or
+a digit that changed is still caught, so thin regressions can be caught with a thin strip.
+
+Alternatively (``Options.cluster_rule = "connected"``), the shape is ignored: images do not
+match if a connected group of at least ``min_group_pixels`` differing pixels exists (see
+:func:`clusters_connected`). This also catches curved or irregular changes that no straight
+strip fits in, such as a small marker removed from a line. Anti-aliasing noise along an edge
+forms long connected lines, though, so this rule needs ``shift_tolerance`` to pass any noise.
+
 Two interchangeable methods find those windows (``Options.method``); they always give the
 same result:
 
@@ -25,7 +36,7 @@ same result:
     where the scan becomes slower.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -44,6 +55,9 @@ type BoolMask = NDArray[np.bool_]
 
 type Method = Literal["scan", "vectorized"]
 """How solid windows of differences are searched: see the module docstring."""
+
+type ClusterRule = Literal["windows", "connected"]
+"""What makes a cluster of differences: a solid window, or a big connected group."""
 
 type Window = tuple[int, int]
 """A window size as (height, width)."""
@@ -68,6 +82,19 @@ class Options:
     strip_width: int = 2
     """Thickness of that strip. 1 also catches 1-pixel lines, at the cost of more noise."""
 
+    cluster_rule: ClusterRule = "windows"
+    """``"windows"``: a solid square or strip fails. ``"connected"``: a connected group of at
+    least ``min_group_pixels`` differing pixels fails, whatever its shape."""
+
+    min_group_pixels: int = 20
+    """Size of the connected group that makes images not match (``cluster_rule="connected"``)."""
+
+    shift_tolerance: int = 0
+    """Forgive a cluster whose content only moved by up to this many pixels (0 = off).
+
+    See ``window_moved``. Each window needs its own check, so this always uses the scan method.
+    """
+
     method: Method = "scan"
     """Search method. Same results; only the speed differs (see the module docstring)."""
 
@@ -76,7 +103,9 @@ class Options:
             raise ValueError(f"color_tolerance must be in 0..255, got {self.color_tolerance}")
         if self.size_tolerance < 0:
             raise ValueError(f"size_tolerance must be >= 0, got {self.size_tolerance}")
-        for name in ("square", "strip_length", "strip_width"):
+        if self.shift_tolerance < 0:
+            raise ValueError(f"shift_tolerance must be >= 0, got {self.shift_tolerance}")
+        for name in ("square", "strip_length", "strip_width", "min_group_pixels"):
             if getattr(self, name) < 1:
                 raise ValueError(f"{name} must be >= 1, got {getattr(self, name)}")
 
@@ -92,10 +121,10 @@ class Result:
     """True if the sizes differ by more than ``Options.size_tolerance``."""
 
     diff_mask: BoolMask
-    """Pixels that differ, over the area both images share."""
+    """Pixels that differ, over the area both images share (minus ``ignore``)."""
 
     cluster_mask: BoolMask
-    """Pixels inside at least one solid window of differences: the reason for a failure."""
+    """Pixels of the clusters (solid windows or big groups) that made the images fail."""
 
     @property
     def diff_pixels(self) -> int:
@@ -120,6 +149,7 @@ def compare(
     _check_image(reference, "reference")
     _check_image(current, "current")
 
+    reference_shape = reference.shape[:2]
     height = min(reference.shape[0], current.shape[0])
     width = min(reference.shape[1], current.shape[1])
     size_mismatch = (
@@ -127,16 +157,24 @@ def compare(
         or abs(reference.shape[1] - current.shape[1]) > opts.size_tolerance
     )
 
-    diff = diff_mask(reference[:height, :width], current[:height, :width], opts.color_tolerance)
+    reference = reference[:height, :width]
+    current = current[:height, :width]
+    diff = diff_mask(reference, current, opts.color_tolerance)
     if ignore is not None:
-        if ignore.shape[:2] != reference.shape[:2]:
-            raise ValueError(
-                f"ignore mask shape {ignore.shape[:2]} != reference shape {reference.shape[:2]}"
-            )
+        if ignore.shape[:2] != reference_shape:
+            raise ValueError(f"ignore mask shape {ignore.shape[:2]} != reference shape {reference_shape}")
         diff &= ~ignore[:height, :width]
 
+    def moved(top: int, left: int, win_h: int, win_w: int) -> bool:
+        return window_moved(reference, current, (top, left, win_h, win_w), opts.color_tolerance, opts.shift_tolerance)
+
+    forgive = moved if opts.shift_tolerance > 0 else None
     windows = _windows(opts)
-    if opts.method == "vectorized":
+    if opts.cluster_rule == "connected":
+        clusters = clusters_connected(diff, opts.min_group_pixels, forgive)
+    elif forgive is not None:
+        clusters = clusters_scan(diff, windows, forgive)
+    elif opts.method == "vectorized":
         clusters = clusters_vectorized(diff, windows)
     else:
         clusters = clusters_scan(diff, windows)
@@ -156,12 +194,56 @@ def diff_mask(a: RGBImage, b: RGBImage, color_tolerance: int) -> BoolMask:
     return np.any(delta > color_tolerance, axis=2)
 
 
-def clusters_scan(diff: BoolMask, windows: Sequence[Window]) -> BoolMask:
+def window_moved(
+    reference: RGBImage, current: RGBImage, box: tuple[int, int, int, int], color_tolerance: int, shift: int
+) -> bool:
+    """Whether the window's content only moved: one offset makes it match, in both directions.
+
+    ``box`` is (top, left, height, width). The window is forgiven if, for one single offset
+    (dy, dx) of at most ``shift`` pixels, the reference window matches the current image moved
+    by (dy, dx), and the current window matches the reference moved back by (dy, dx).
+
+    * a line moved by 1 px: both match at that offset, so it is forgiven;
+    * a line removed: the reference line has no match at any offset in the current image;
+    * a line added: the current line has no match at any offset in the reference;
+    * a "4" changed into an "8": no single offset turns one into the other.
+    """
+    top, left, win_h, win_w = box
+    height, width = reference.shape[:2]
+    for dy in range(-shift, shift + 1):
+        for dx in range(-shift, shift + 1):
+            if dy == 0 and dx == 0:
+                continue
+            fits_forward  = 0 <= top + dy and top + dy + win_h <= height and 0 <= left + dx and left + dx + win_w <= width
+            fits_backward = 0 <= top - dy and top - dy + win_h <= height and 0 <= left - dx and left - dx + win_w <= width
+            if not (fits_forward and fits_backward):
+                continue
+            here = (slice(top, top + win_h), slice(left, left + win_w))
+            forward = (slice(top + dy, top + dy + win_h), slice(left + dx, left + dx + win_w))
+            backward = (slice(top - dy, top - dy + win_h), slice(left - dx, left - dx + win_w))
+            if _same(reference[here], current[forward], color_tolerance) and _same(
+                current[here], reference[backward], color_tolerance
+            ):
+                return True
+    return False
+
+
+def _same(a: RGBImage, b: RGBImage, color_tolerance: int) -> bool:
+    """Whether every pixel of ``a`` matches ``b`` within ``color_tolerance``."""
+    return bool((np.abs(a.astype(np.int16) - b.astype(np.int16)) <= color_tolerance).all())
+
+
+def clusters_scan(
+    diff: BoolMask, windows: Sequence[Window], forgive: Callable[[int, int, int, int], bool] | None = None
+) -> BoolMask:
     """Pixels covered by a window full of differences, found pixel by pixel.
 
     Each differing pixel is taken as the bottom-right corner of every window: if all pixels
     of that window differ, the window is a cluster. Every full window has exactly one
     bottom-right corner, and that corner is a differing pixel, so none is missed.
+
+    ``forgive(top, left, height, width)``, if given, can excuse a full window (see
+    ``Options.shift_tolerance``).
     """
     clusters = np.zeros_like(diff)
     ys, xs = np.nonzero(diff)
@@ -169,9 +251,62 @@ def clusters_scan(diff: BoolMask, windows: Sequence[Window]) -> BoolMask:
         for win_h, win_w in windows:
             top = y - win_h + 1
             left = x - win_w + 1
-            if top >= 0 and left >= 0 and diff[top : y + 1, left : x + 1].all():
-                clusters[top : y + 1, left : x + 1] = True
+            if top < 0 or left < 0 or not diff[top : y + 1, left : x + 1].all():
+                continue
+            if forgive is not None and forgive(top, left, win_h, win_w):
+                continue
+            clusters[top : y + 1, left : x + 1] = True
     return clusters
+
+
+def clusters_connected(
+    diff: BoolMask, min_pixels: int, forgive: Callable[[int, int, int, int], bool] | None = None
+) -> BoolMask:
+    """Pixels of connected groups of at least ``min_pixels`` differing pixels.
+
+    ``forgive(top, left, height, width)``, if given, can excuse a group, judged on its
+    bounding box (see ``Options.shift_tolerance``).
+    """
+    clusters = np.zeros_like(diff)
+    for group in connected_groups(diff):
+        if len(group) < min_pixels:
+            continue
+        ys = [y for y, _ in group]
+        xs = [x for _, x in group]
+        top, left = min(ys), min(xs)
+        if forgive is not None and forgive(top, left, max(ys) - top + 1, max(xs) - left + 1):
+            continue
+        for y, x in group:
+            clusters[y, x] = True
+    return clusters
+
+
+def connected_groups(mask: BoolMask) -> list[list[tuple[int, int]]]:
+    """Groups of True pixels that touch, diagonals included (8 neighbours), as (y, x) lists.
+
+    A flood fill: start from a pixel not yet seen, then keep adding its touching neighbours.
+    Because diagonals count, a checkerboard of differences is one single group.
+    """
+    height, width = mask.shape
+    seen = np.zeros_like(mask)
+    groups: list[list[tuple[int, int]]] = []
+    starts_y, starts_x = np.nonzero(mask)
+    for start in zip(starts_y.tolist(), starts_x.tolist(), strict=True):
+        if seen[start]:
+            continue
+        seen[start] = True
+        to_visit = [start]
+        group: list[tuple[int, int]] = []
+        while to_visit:
+            y, x = to_visit.pop()
+            group.append((y, x))
+            for ny in (y - 1, y, y + 1):
+                for nx in (x - 1, x, x + 1):
+                    if 0 <= ny < height and 0 <= nx < width and mask[ny, nx] and not seen[ny, nx]:
+                        seen[ny, nx] = True
+                        to_visit.append((ny, nx))
+        groups.append(group)
+    return groups
 
 
 def clusters_vectorized(diff: BoolMask, windows: Sequence[Window]) -> BoolMask:

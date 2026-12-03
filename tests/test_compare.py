@@ -1,6 +1,7 @@
 """Behaviour of the comparison, on small synthetic images written in the tests themselves."""
 
 from collections.abc import Callable
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -179,3 +180,107 @@ def test_scan_finds_windows_touching_the_image_borders() -> None:
     mask[4:6, 0:6] = True  # bottom edge, full width
     found = clusters_scan(mask, [(4, 4), (2, 6)])
     assert found.sum() == 16 + 12
+
+
+# --- shift tolerance ---------------------------------------------------------------------------
+
+THIN_LINES = Options(strip_width=1, shift_tolerance=1)
+"""Catches 1-pixel lines, but forgives pixels that only moved by 1 px."""
+
+
+def test_line_moved_by_one_pixel_matches_with_shift_tolerance() -> None:
+    reference = with_block(blank(), 10, 0, 1, 32, color=(128, 128, 128))
+    current = with_block(blank(), 11, 0, 1, 32, color=(128, 128, 128))
+    assert not compare(reference, current, Options(strip_width=1)).matches
+    assert compare(reference, current, THIN_LINES).matches
+
+
+def test_removed_line_fails_even_with_shift_tolerance() -> None:
+    reference = with_block(blank(), 10, 0, 1, 32, color=(200, 200, 200))
+    assert not compare(reference, blank(), THIN_LINES).matches
+
+
+def test_added_line_fails_even_with_shift_tolerance() -> None:
+    current = with_block(blank(), 10, 0, 1, 32, color=(200, 200, 200))
+    assert not compare(blank(), current, THIN_LINES).matches
+
+
+def test_whole_image_shifted_by_one_pixel_matches_with_shift_tolerance() -> None:
+    reference = with_block(with_block(blank(), 4, 4, 1, 20), 8, 8, 10, 10, color=(0, 90, 200))
+    current = blank()
+    current[1:, 1:] = reference[:-1, :-1]
+    assert compare(reference, current, THIN_LINES).matches
+
+
+def test_solid_change_still_fails_with_shift_tolerance() -> None:
+    """Inside a new block, no pixel has a match nearby in the old image."""
+    assert not compare(blank(), with_block(blank(), 10, 10, 6, 6), THIN_LINES).matches
+
+
+def test_negative_shift_tolerance_is_rejected() -> None:
+    with pytest.raises(ValueError, match="shift_tolerance"):
+        Options(shift_tolerance=-1)
+
+
+def glyph(rows: list[str], scale: int = 4) -> RGBImage:
+    """A blocky glyph from a text pattern (# = ink), each cell drawn as scale x scale pixels."""
+    img = blank()
+    for row, line in enumerate(rows):
+        for col, cell in enumerate(line):
+            if cell == "#":
+                img = with_block(img, 2 + row * scale, 2 + col * scale, scale, scale)
+    return img
+
+
+def test_changed_digit_fails_even_with_shift_tolerance() -> None:
+    """Each new ink pixel of the 8 has old ink within 1 px, but no single offset turns 4 into 8."""
+    four = glyph([".#.#.", ".#.#.", ".###.", "...#.", "...#."])
+    eight = glyph([".###.", ".#.#.", ".###.", ".#.#.", ".###."])
+    assert not compare(four, eight, THIN_LINES).matches
+
+
+# --- connected-group rule ----------------------------------------------------------------------
+
+CONNECTED = Options(cluster_rule="connected", min_group_pixels=20)
+
+
+def ring(outer: float = 5.5, inner: float = 3.0) -> RGBImage:
+    """A dark ring, like a hollow marker: curved, never 3 px wide in a straight line."""
+    yy, xx = np.mgrid[0:32, 0:32]
+    distance = np.hypot(yy - 16, xx - 16)
+    img = blank()
+    img[(distance <= outer) & (distance >= inner)] = BLACK
+    return img
+
+
+def test_curved_change_fails_with_connected_rule_but_not_with_strip_3() -> None:
+    removed_marker = ring()
+    assert compare(removed_marker, blank(), Options(strip_width=3)).matches
+    assert not compare(removed_marker, blank(), CONNECTED).matches
+
+
+def test_group_smaller_than_min_group_pixels_matches() -> None:
+    current = with_block(blank(), 10, 10, 4, 4)  # 16 connected pixels
+    assert compare(blank(), current, CONNECTED).matches
+    assert not compare(blank(), current, Options(cluster_rule="connected", min_group_pixels=16)).matches
+
+
+def test_diagonal_pixels_belong_to_the_same_group() -> None:
+    """Diagonals count as touching: a checkerboard is one big group, unlike with windows."""
+    current = blank()
+    current[::2, ::2] = BLACK
+    current[1::2, 1::2] = BLACK
+    assert compare(blank(), current).matches
+    assert not compare(blank(), current, CONNECTED).matches
+
+
+def test_line_moved_by_one_pixel_matches_with_connected_rule_and_shift_tolerance() -> None:
+    reference = with_block(blank(), 10, 0, 1, 32, color=(128, 128, 128))
+    current = with_block(blank(), 11, 0, 1, 32, color=(128, 128, 128))
+    assert not compare(reference, current, CONNECTED).matches
+    assert compare(reference, current, replace(CONNECTED, shift_tolerance=1)).matches
+
+
+def test_min_group_pixels_below_one_is_rejected() -> None:
+    with pytest.raises(ValueError, match="min_group_pixels"):
+        Options(min_group_pixels=0)

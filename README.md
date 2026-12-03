@@ -19,7 +19,11 @@
 <!-- Anti-aliasing differences are thin and scattered. Real changes (moved element, missing bar,
      changed text) form solid blocks. clusterdiff fails only when the differing pixels form a solid
      N×N square or a thin strip, so noise passes and small real changes still fail.
-     Diagram + before/after images. -->
+     Diagram + before/after images.
+     Link to theory: this is morphological erosion of the difference mask with three structuring
+     elements (the square and the two strips); the images differ if anything survives. The
+     cluster mask, the union of all full windows, is the morphological opening. The original
+     was arrived at from the problem itself, as a single scan with early exit. -->
 
 ## When to use it
 

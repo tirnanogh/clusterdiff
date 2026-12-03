@@ -12,17 +12,16 @@
   // Created first so the mount also works on machines that have never run Claude Code.
   "initializeCommand": "mkdir -p ${localEnv:HOME}/.claude",
   "mounts": [
-    "source=${localEnv:HOME}/.claude,target=/home/vscode/.claude,type=bind"
+    "source=${localEnv:HOME}/.claude,target=/home/vscode/.claude,type=bind",
+    // The container's .venv lives in a Docker volume over the project's .venv folder,
+    // so it never mixes with a .venv created on the host.
+    "source=clusterdiff-venv,target=${containerWorkspaceFolder}/.venv,type=volume"
   ],
   "containerEnv": {
     "CLAUDE_CONFIG_DIR": "/home/vscode/.claude"
   },
 
-  // Keep the venv inside the container, not in the bind-mounted workspace.
-  "remoteEnv": {
-    "UV_PROJECT_ENVIRONMENT": "/home/vscode/.venv"
-  },
-  "postCreateCommand": "uv sync",
+  "postCreateCommand": "sudo chown vscode .venv && uv sync",
 
   "customizations": {
     "vscode": {
@@ -30,10 +29,7 @@
         "ms-python.python",
         "ms-python.vscode-pylance",
         "charliermarsh.ruff"
-      ],
-      "settings": {
-        "python.defaultInterpreterPath": "/home/vscode/.venv/bin/python"
-      }
+      ]
     }
   }
 }

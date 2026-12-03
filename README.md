@@ -28,9 +28,15 @@
 
 ## Development
 
-The project ships a **devcontainer**: open the folder in VS Code and choose
-*Reopen in Container*. Everything below is installed there; nothing is needed on the host
-except Docker and VS Code.
+The only thing to install is [uv](https://docs.astral.sh/uv/getting-started/installation/).
+It fetches the right Python version and the exact locked dependencies into `.venv`:
+
+```sh
+uv sync
+```
+
+Prefer not to install anything? The repo also ships an optional **devcontainer**
+(VS Code *Reopen in Container*, or GitHub Codespaces) with the same toolchain.
 
 | Tool | Role | Why this one |
 |---|---|---|
@@ -41,7 +47,8 @@ except Docker and VS Code.
 | [pyright](https://microsoft.github.io/pyright/) (strict) | Static type checking | Strict mode from the first line: every function fully typed, no implicit `Any`. Image arrays are typed `NDArray[np.uint8]`. Same engine as VS Code's Pylance, so the editor and CI agree. |
 | [pytest](https://docs.pytest.org/) | Tests | Algorithm tests use tiny synthetic arrays written in the test itself, so the tests read as documentation. |
 | GitHub Actions | CI | Lint, format, types and tests on Python 3.12–3.14. |
-| Devcontainer + Claude Code | Reproducible environment | Same toolchain for everyone. The host's `~/.claude` is mounted so Claude Code keeps its login and settings. |
+| Devcontainer (optional) | Zero-install environment | For Codespaces, remote work or a quick try. Day-to-day work happens on a normal machine with one's own tools; reproducibility comes from `uv.lock`, not from the container. |
+| [Claude Code](https://docs.claude.com/en/docs/claude-code) | AI pair programmer | Project conventions for it live in [`CLAUDE.md`](CLAUDE.md). |
 
 ```sh
 uv run pytest           # tests

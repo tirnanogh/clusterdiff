@@ -1,0 +1,55 @@
+# clusterdiff
+
+**Image comparison for visual regression testing that ignores anti-aliasing noise but catches real changes.**
+
+> Status: early development. The outline below is the plan; sections fill in as the code lands.
+
+## The problem
+
+<!-- Thousands of chart screenshots rendered in the same pane. Font smoothing and anti-aliasing
+     change from run to run, so exact comparison is flaky, and a global "max N differing pixels"
+     budget either lets real regressions through or keeps failing on noise. -->
+
+## The idea: tolerate scattered differences, reject solid ones
+
+<!-- Anti-aliasing differences are thin and scattered. Real changes (moved element, missing bar,
+     changed text) form solid blocks. clusterdiff fails only when the differing pixels form a solid
+     N×N square or a thin strip, so noise passes and small real changes still fail.
+     Diagram + before/after images. -->
+
+## Benchmark
+
+<!-- False positives / missed regressions vs pixelmatch (Playwright's comparator)
+     on generated chart images. -->
+
+## Usage
+
+<!-- Python API, CLI, batch mode over folders, HTML report. -->
+
+## Development
+
+The project ships a **devcontainer**: open the folder in VS Code and choose
+*Reopen in Container*. Everything below is installed there; nothing is needed on the host
+except Docker and VS Code.
+
+| Tool | Role | Why this one |
+|---|---|---|
+| [uv](https://docs.astral.sh/uv/) | Python versions, virtualenv, dependencies, lockfile, builds | One fast tool instead of pyenv + pip + venv + pip-tools. `uv.lock` makes installs reproducible. |
+| [NumPy](https://numpy.org/) | Whole-image comparison | Vectorised: compares every pixel at once instead of a Python loop. |
+| [Pillow](https://python-pillow.github.io/) | Reading and writing PNGs | The standard Python imaging library. Used only for I/O. |
+| [ruff](https://docs.astral.sh/ruff/) | Formatter and linter | Formatting is never discussed again. A short, hand-picked rule list (see `pyproject.toml`) and a **no `# noqa`** policy: if a rule needs silencing, it gets removed. |
+| [pyright](https://microsoft.github.io/pyright/) (strict) | Static type checking | Strict mode from the first line: every function fully typed, no implicit `Any`. Image arrays are typed `NDArray[np.uint8]`. Same engine as VS Code's Pylance, so the editor and CI agree. |
+| [pytest](https://docs.pytest.org/) | Tests | Algorithm tests use tiny synthetic arrays written in the test itself, so the tests read as documentation. |
+| GitHub Actions | CI | Lint, format, types and tests on Python 3.11–3.14. |
+| Devcontainer + Claude Code | Reproducible environment | Same toolchain for everyone. The host's `~/.claude` is mounted so Claude Code keeps its login and settings. |
+
+```sh
+uv run pytest           # tests
+uv run pyright          # types
+uv run ruff check       # lint
+uv run ruff format      # format
+```
+
+## License
+
+MIT

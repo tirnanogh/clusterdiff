@@ -1,0 +1,64 @@
+[project]
+name = "clusterdiff"
+version = "0.1.0.dev0"
+description = "Image comparison for visual regression testing that tolerates font smoothing and anti-aliasing noise but catches real changes."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Florent Casanovas" }]
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.0",
+    "pillow>=11.0",
+]
+keywords = ["image-comparison", "image-diff", "visual-regression", "screenshot-testing", "anti-aliasing"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Testing",
+    "Topic :: Multimedia :: Graphics",
+    "Typing :: Typed",
+]
+
+[project.scripts]
+clusterdiff = "clusterdiff.cli:main"
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.400",
+    "pytest>=8.0",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+# --- ruff: formatter + a short, hand-picked rule list -----------------------
+# Rule: no `# noqa` in the code. If a rule needs silencing, remove it here.
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "F",            # pyflakes: unused / undefined names, real bugs
+    "E4", "E7", "E9", # pycodestyle: only the error-level checks (ruff's defaults)
+    "I",            # import sorting
+    "UP",           # pyupgrade: modern syntax for the supported Python versions
+    "B",            # bugbear: likely bugs and design problems
+    "SIM",          # simplifications
+]
+
+# --- pyright: strict typing from the first line -----------------------------
+[tool.pyright]
+include = ["src", "tests"]
+pythonVersion = "3.11"
+typeCheckingMode = "strict"
+
+# --- pytest ------------------------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "--strict-config"]
+xfail_strict = true

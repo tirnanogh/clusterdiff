@@ -136,10 +136,10 @@ def compare(
         diff &= ~ignore[:height, :width]
 
     windows = _windows(opts)
-    if opts.method == "scan":
-        clusters = clusters_scan(diff, windows)
-    else:
+    if opts.method == "vectorized":
         clusters = clusters_vectorized(diff, windows)
+    else:
+        clusters = clusters_scan(diff, windows)
 
     return Result(
         matches=not size_mismatch and not clusters.any(),

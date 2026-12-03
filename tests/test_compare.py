@@ -1,0 +1,145 @@
+"""Behaviour of the comparison, on small synthetic images written in the tests themselves."""
+
+import numpy as np
+import pytest
+
+from clusterdiff.compare import BoolMask, Options, RGBImage, compare, solid_windows
+
+WHITE = (255, 255, 255)
+BLACK = (0, 0, 0)
+
+
+def blank(height: int = 32, width: int = 32, color: tuple[int, int, int] = WHITE) -> RGBImage:
+    img = np.empty((height, width, 3), dtype=np.uint8)
+    img[:, :] = color
+    return img
+
+
+def with_block(
+    img: RGBImage, y: int, x: int, h: int, w: int, color: tuple[int, int, int] = BLACK
+) -> RGBImage:
+    out = img.copy()
+    out[y : y + h, x : x + w] = color
+    return out
+
+
+# --- identical and noisy images --------------------------------------------------------------
+
+
+def test_identical_images_match() -> None:
+    img = blank()
+    result = compare(img, img)
+    assert result.matches
+    assert result.diff_pixels == 0
+
+
+def test_small_color_shift_within_tolerance_matches() -> None:
+    result = compare(blank(), blank(color=(235, 240, 250)), Options(color_tolerance=25))
+    assert result.matches
+    assert result.diff_pixels == 0
+
+
+def test_scattered_noise_matches_even_with_many_differing_pixels() -> None:
+    """A checkerboard differs on half the pixels, but never forms a solid block."""
+    current = blank()
+    current[::2, ::2] = BLACK
+    current[1::2, 1::2] = BLACK
+    result = compare(blank(), current)
+    assert result.diff_pixels == 32 * 32 // 2
+    assert result.matches
+
+
+def test_one_pixel_edge_shift_matches() -> None:
+    """Anti-aliasing moves an edge by one pixel: a thin line of differences, no solid area."""
+    reference = with_block(blank(), 8, 8, 16, 10)
+    current = with_block(blank(), 8, 9, 16, 10)
+    result = compare(reference, current)
+    assert result.diff_pixels > 0
+    assert result.matches
+
+
+# --- real changes ------------------------------------------------------------------------------
+
+
+def test_solid_square_fails() -> None:
+    result = compare(blank(), with_block(blank(), 10, 10, 4, 4))
+    assert not result.matches
+    assert result.cluster_pixels == 16
+
+
+def test_square_one_pixel_too_small_matches() -> None:
+    assert compare(blank(), with_block(blank(), 10, 10, 3, 3)).matches
+
+
+@pytest.mark.parametrize(("h", "w"), [(2, 8), (8, 2)], ids=["horizontal", "vertical"])
+def test_thin_strip_fails(h: int, w: int) -> None:
+    assert not compare(blank(), with_block(blank(), 5, 5, h, w)).matches
+
+
+def test_one_pixel_line_passes_by_default_but_fails_with_strip_width_1() -> None:
+    """The trade-off of strip_width, documented as a test."""
+    current = with_block(blank(), 16, 0, 1, 32)
+    assert compare(blank(), current).matches
+    assert not compare(blank(), current, Options(strip_width=1)).matches
+
+
+def test_cluster_mask_points_at_the_change() -> None:
+    result = compare(blank(), with_block(blank(), 20, 3, 5, 5))
+    ys, xs = np.nonzero(result.cluster_mask)
+    assert (ys.min(), ys.max(), xs.min(), xs.max()) == (20, 24, 3, 7)
+
+
+# --- sizes and masks ---------------------------------------------------------------------------
+
+
+def test_size_difference_within_tolerance_compares_shared_area() -> None:
+    assert compare(blank(32, 32), blank(34, 33)).matches
+
+
+def test_size_difference_beyond_tolerance_fails() -> None:
+    result = compare(blank(32, 32), blank(35, 32))
+    assert result.size_mismatch
+    assert not result.matches
+
+
+def test_ignored_region_is_not_compared() -> None:
+    ignore: BoolMask = np.zeros((32, 32), dtype=np.bool_)
+    ignore[0:10, 0:10] = True
+    current = with_block(blank(), 2, 2, 6, 6)
+    assert not compare(blank(), current).matches
+    assert compare(blank(), current, ignore=ignore).matches
+
+
+def test_ignore_mask_of_wrong_shape_is_rejected() -> None:
+    with pytest.raises(ValueError, match="ignore mask shape"):
+        compare(blank(), blank(), ignore=np.zeros((5, 5), dtype=np.bool_))
+
+
+# --- input validation --------------------------------------------------------------------------
+
+
+def test_non_rgb_input_is_rejected() -> None:
+    with pytest.raises(ValueError, match="reference must be"):
+        compare(np.zeros((4, 4), dtype=np.uint8), blank(4, 4))
+
+
+@pytest.mark.parametrize(
+    "kwargs", [{"color_tolerance": 256}, {"size_tolerance": -1}, {"square": 0}]
+)
+def test_invalid_options_are_rejected(kwargs: dict[str, int]) -> None:
+    with pytest.raises(ValueError):
+        Options(**kwargs)
+
+
+# --- the window search itself ------------------------------------------------------------------
+
+
+def test_solid_windows_finds_exact_full_windows_only() -> None:
+    mask: BoolMask = np.zeros((6, 6), dtype=np.bool_)
+    mask[1:4, 1:4] = True  # a 3x3 block
+    assert solid_windows(mask, 3, 3).sum() == 9
+    assert solid_windows(mask, 4, 4).sum() == 0
+
+
+def test_solid_windows_larger_than_image_finds_nothing() -> None:
+    assert not solid_windows(np.ones((3, 3), dtype=np.bool_), 4, 4).any()

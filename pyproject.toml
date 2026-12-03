@@ -6,7 +6,7 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Florent Casanovas" }]
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.0",
     "pillow>=11.0",
@@ -54,7 +54,7 @@ select = [
 # --- pyright: strict typing from the first line -----------------------------
 [tool.pyright]
 include = ["src", "tests"]
-pythonVersion = "3.11"
+pythonVersion = "3.12"
 typeCheckingMode = "strict"
 
 # --- pytest ------------------------------------------------------------------

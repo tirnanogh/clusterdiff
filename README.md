@@ -40,7 +40,7 @@ except Docker and VS Code.
 | [ruff](https://docs.astral.sh/ruff/) | Formatter and linter | Formatting is never discussed again. A short, hand-picked rule list (see `pyproject.toml`) and a **no `# noqa`** policy: if a rule needs silencing, it gets removed. |
 | [pyright](https://microsoft.github.io/pyright/) (strict) | Static type checking | Strict mode from the first line: every function fully typed, no implicit `Any`. Image arrays are typed `NDArray[np.uint8]`. Same engine as VS Code's Pylance, so the editor and CI agree. |
 | [pytest](https://docs.pytest.org/) | Tests | Algorithm tests use tiny synthetic arrays written in the test itself, so the tests read as documentation. |
-| GitHub Actions | CI | Lint, format, types and tests on Python 3.11–3.14. |
+| GitHub Actions | CI | Lint, format, types and tests on Python 3.12–3.14. |
 | Devcontainer + Claude Code | Reproducible environment | Same toolchain for everyone. The host's `~/.claude` is mounted so Claude Code keeps its login and settings. |
 
 ```sh

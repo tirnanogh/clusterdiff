@@ -65,7 +65,12 @@ type Window = tuple[int, int]
 
 @dataclass(frozen=True, slots=True)
 class Options:
-    """How tolerant the comparison is. The defaults suit anti-aliased charts and text."""
+    """How tolerant the comparison is.
+
+    The defaults catch every change above ``color_tolerance``, including 1-pixel lines; every
+    extra tolerance (``shift_tolerance``, a wider strip...) is opt-in. See "Choosing the
+    options" in the README.
+    """
 
     color_tolerance: int = 25
     """A pixel differs if any RGB channel differs by more than this (0-255)."""
@@ -79,8 +84,9 @@ class Options:
     strip_length: int = 8
     """Length of the solid strip of differences that makes images not match."""
 
-    strip_width: int = 2
-    """Thickness of that strip. 1 also catches 1-pixel lines, at the cost of more noise."""
+    strip_width: int = 1
+    """Thickness of that strip. 1 (the default) catches changes 1 pixel thick, such as a removed
+    grid line; 2 or more tolerates thin noise but misses those changes."""
 
     cluster_rule: ClusterRule = "windows"
     """``"windows"``: a solid square or strip fails. ``"connected"``: a connected group of at

@@ -61,13 +61,16 @@ def test_scattered_noise_matches_even_with_many_differing_pixels() -> None:
     assert result.matches
 
 
-def test_one_pixel_edge_shift_matches() -> None:
-    """Anti-aliasing moves an edge by one pixel: a thin line of differences, no solid area."""
+def test_one_pixel_edge_shift_fails_by_default_but_matches_when_tolerated() -> None:
+    """An edge moved by one pixel leaves thin lines of differences.
+
+    The default catches every change, so it fails; tolerating it is an explicit choice.
+    """
     reference = with_block(blank(), 8, 8, 16, 10)
     current = with_block(blank(), 8, 9, 16, 10)
-    result = compare(reference, current)
-    assert result.diff_pixels > 0
-    assert result.matches
+    assert not compare(reference, current).matches
+    assert compare(reference, current, Options(shift_tolerance=1)).matches
+    assert compare(reference, current, Options(strip_width=2)).matches
 
 
 # --- real changes ------------------------------------------------------------------------------
@@ -89,11 +92,11 @@ def test_thin_strip_fails(h: int, w: int) -> None:
     assert not compare(blank(), with_block(blank(), 5, 5, h, w)).matches
 
 
-def test_one_pixel_line_passes_by_default_but_fails_with_strip_width_1() -> None:
-    """The trade-off of strip_width, documented as a test."""
+def test_one_pixel_line_fails_by_default_but_passes_with_strip_width_2() -> None:
+    """The trade-off of strip_width, documented as a test: 2 is blind to 1-pixel lines."""
     current = with_block(blank(), 16, 0, 1, 32)
-    assert compare(blank(), current).matches
-    assert not compare(blank(), current, Options(strip_width=1)).matches
+    assert not compare(blank(), current).matches
+    assert compare(blank(), current, Options(strip_width=2)).matches
 
 
 def test_cluster_mask_points_at_the_change() -> None:

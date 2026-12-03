@@ -41,8 +41,8 @@
      When it is not the right tool:
      - The parts can be checked as elements: DOM or text assertions are more precise.
      - Every pixel must match: a zero pixel budget or a hash is simpler.
-     - A 1-pixel line matters: it passes as noise by default; strip_width=1 catches it, at the
-       cost of more noise.
+     - Rendering noise cannot be avoided and every 1-pixel line matters: the default catches
+       those lines, but then fails on blended edges too; no setting does both.
      - A colour drifts slightly but stays within color_tolerance: not seen as a difference. -->
 
 ## Benchmark
@@ -66,12 +66,14 @@ therefore be set per comparison: a test suite can keep a strict setting for most
 loosen it only where a renderer is known to be noisy.
 
 The rule behind every recommendation below: **a setting is only usable if it catches every real
-change.** Tolerating noise comes second. The figures come from the [benchmark](benchmark/results.md)
+change.** Tolerating noise comes second. The defaults follow that rule: `Options()` catches every
+change above `color_tolerance`, even 1 pixel thick, and every extra tolerance is opt-in. The figures come from the [benchmark](benchmark/results.md)
 (20 generated charts, 110 real changes, 80 noise variants).
 
 | Context | Options | Why |
 |---|---|---|
-| Charts with thin lines that matter (grid lines, axes, 1 px separators) | `strip_width=1, shift_tolerance=1` | A 1 px strip catches a missing grid line; the shift check forgives a line that only moved by 1 px. Caught all 110 changes and tolerated the whole image moving by 1 px. |
+| Same renderer every run, no expected noise | the defaults: `Options()` | Strictest setting: a 1 px strip catches even a missing grid line. Caught all 110 changes; tolerates none of the noise variants. |
+| Charts with thin lines that matter, rendered with small shifts | `shift_tolerance=1` | The default 1 px strip still catches a missing grid line; the shift check forgives a line that only moved by 1 px. Caught all 110 changes and tolerated the whole image moving by 1 px. |
 | Small curved shapes: markers, dots, icons | `cluster_rule="connected", min_group_pixels=20, shift_tolerance=1` | Judges a change by its size, not its shape, so a ring or a removed marker is caught even though no straight strip fits in it. Also caught all 110 changes. |
 | Same image could shift by a pixel (a different browser, a margin or a scrollbar) | add `shift_tolerance=1` to any setting | Content that moved as a whole is forgiven; content that changed is not. |
 | Renderers that blend edges differently (pixel snapping, sub-pixel positions) | `strip_width=3, shift_tolerance=1` | Tolerates edges blended over two pixels (56 of the 80 noise variants passed), **but misses faint 1 px lines and some small markers.** Use it only where those cannot regress, or mask them. |

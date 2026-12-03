@@ -26,8 +26,8 @@ SEEDS = range(10)
 KINDS: tuple[Kind, ...] = ("bars", "lines")
 
 CLUSTERDIFF_SETTINGS: dict[str, Options] = {
-    "clusterdiff default (square 4, strip 2)": Options(),
-    "clusterdiff strip 1": Options(strip_width=1),
+    "clusterdiff default (square 4, strip 1)": Options(),
+    "clusterdiff strip 2": Options(strip_width=2),
     "clusterdiff strip 3": Options(strip_width=3),
     "clusterdiff strip 1, shift 1": Options(strip_width=1, shift_tolerance=1),
     "clusterdiff strip 2, shift 1": Options(strip_width=2, shift_tolerance=1),

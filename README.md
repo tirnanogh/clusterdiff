@@ -3,50 +3,77 @@
 **Image comparison for visual regression testing of generated images (charts, diagrams, rendered
 UIs): it ignores anti-aliasing noise but catches real changes.**
 
-> Status: early development. The outline below is the plan, and sections fill in as the code lands.
+I built the first version years ago at a previous job, and it ran for years. This one is a
+rewrite from scratch with Claude Code, measured against other tools on generated charts.
+[How it was built](#how-it-was-built) says which choices were mine and which were the AI's.
+
+![One bar 2% taller: the change in red, the rest dimmed](docs/figures/usage_highlight.png)
+
+On the [benchmark](#on-the-benchmark), it caught all 140 real changes while tolerating 55 of 200
+anti-aliasing pairs, against 6 to 10 for a pixel budget, RMS or SSIM tuned on the same images.
+
+> Status: early. The library, the benchmark and the documentation work. The command line is
+> still a stub.
 
 ## The problem
 
-<!-- Many images have no structure a test tool can target: a chart drawn as one single image is
-     only pixels (bars, axes, labels, legend), with no elements inside. So the whole image has to
-     be compared, and the parts to skip (a date, a timestamp) can only be masked by pixel region,
-     with an ignore-mask image.
-     Then font smoothing and anti-aliasing change from run to run and from machine to machine, so
-     exact comparison is flaky, and a global "max N differing pixels" budget either lets real
-     regressions through or keeps failing on noise. -->
+A chart drawn as one image is only pixels. Its bars, axes, labels and legend have no elements
+inside that a test can target. So the test compares the whole image, and masks the parts that
+change on purpose, like a date or a timestamp.
+
+Exact comparison doesn't work, because the rendering isn't consistent. Font smoothing and
+anti-aliasing change between runs and between machines. A budget of N differing pixels doesn't
+work either. Set it low and it fails on noise. Set it high and it lets real changes through.
 
 ## How it started
 
-<!-- In my voice. A previous job: porting UI tests from TestComplete to Selenium. TestComplete had
-     an image compare API (mask, tolerance, pixel budget). Selenium had nothing equivalent.
-     After a week trying existing tools (ImageMagick, built for photos), I wrote my own in a
-     couple of hours: first a pixel budget, which failed on noise or let changes through. Then,
-     by testing, the cluster rule. It ran for years on thousands of statistical charts: wafer
-     maps and about 20 other chart types, each with its own options.
-     The image comparison was one layer: titles and legends were checked as text, values through
-     the tooltips (on wafer maps, a binary search found each die to hover, as its position
-     shifted a little between runs), and the picture covered the drawing.
-     This repo: recreate with Claude Code something I built long ago and liked, and show the
-     approach: a real problem solved with an algorithm, then a benchmark to challenge each
-     choice. Link to "How it was built" (my decisions vs AI proposals). -->
+<!-- Draft from my outline. Rewrite in my own words before publishing. -->
+
+At a previous job, I ported UI tests from TestComplete to Selenium. TestComplete had an image
+comparison built in, with a mask, a tolerance and a pixel budget. Selenium had nothing like it.
+
+I spent a week trying existing tools. The ones I found, ImageMagick included, were built for
+photos. So I wrote my own, and it took a couple of hours. The first version was a pixel budget.
+Depending on the budget, it failed on noise or let real changes through. Testing showed me that
+the noise was scattered and the real changes were solid, and the cluster rule came from that.
+The strip was 2 px wide, and on the noisiest charts (trends, wafer flows, box plots) I widened
+it to 3, chart by chart.
+It then ran for years on thousands of statistical charts, about 20 chart types (wafer maps,
+histograms, Paretos, trends, distributions) and close to 90 variants built on them.
+
+The image comparison was one layer of those tests. Titles and legends were checked as text, and
+values through the tooltips. On wafer maps, a die moved a little between runs, so a binary
+search found the die to hover. The picture covered the drawing.
+
+I liked that tool. This repo rebuilds it from scratch with Claude Code, to show how I work: a
+real problem, a simple algorithm, then a benchmark to challenge every choice. See
+[How it was built](#how-it-was-built).
 
 ## The idea: tolerate scattered differences, reject solid ones
 
-<!-- Anti-aliasing differences are thin and scattered. Real changes (moved element, missing bar,
-     changed text) form solid blocks. clusterdiff fails only when the differing pixels form a solid
-     N×N square or a thin strip, so noise passes and small real changes still fail.
-     Diagram + before/after images.
-     Link to theory: this is morphological erosion of the difference mask with three structuring
-     elements (the square and the two strips). The images differ if anything survives. The
-     cluster mask, the union of all full windows, is the morphological opening. The original
-     was arrived at from the problem itself, as a single scan with early exit. -->
+Anti-aliasing noise is thin and scattered. A real change is solid: a moved element, a missing
+bar, changed text. clusterdiff compares each pixel, then fails only if the differing pixels
+completely fill a small square (4 x 4 by default) or a thin strip (1 x 8, across or down).
+Scattered noise never fills one. A real change, even a small one, does.
+
+![Scattered noise tolerated, a solid block caught](docs/figures/window_rule.png)
+
+In red, the windows that made the comparison fail. In amber, differences that were tolerated.
+A second rule, `cluster_rule="connected"`, judges connected groups by their size instead of
+their shape. [The options, one by one](docs/options.md) explains every option with figures.
+
+For the curious, this is a morphological erosion of the difference mask, with the square and
+the two strips as structuring elements. The images differ if anything survives. I didn't start
+from the theory. I got there from the problem, as a single scan that stops at the first full
+window.
 
 ## When to use it
 
 clusterdiff is for generated images: images drawn by code, with flat colours, sharp edges,
 text and thin lines, and not too busy. On those, a real change stands out as a solid block and
-rendering noise does not. I built it for statistical charts (about 20 types, each with its own
-options) and wafer maps, where each die is a cell coloured by its bin or by a parameter value.
+rendering noise does not. I built it for statistical charts, about 20 types and close to 90
+variants. Wafer maps were the clearest case, each die a cell coloured by its bin or by a
+parameter value.
 
 The main case is output that is not consistent. The same chart does not come out the same
 twice, so an exact comparison fails at random and the images can't be tested at all. The
@@ -103,11 +130,6 @@ generated images.
   scale, lower it (see [choosing the options](#choosing-the-options)).
 - **Changed text with `text_noise`.** That option gives up on text on purpose.
 
-## Benchmark
-
-<!-- False positives / missed regressions vs pixelmatch (Playwright's comparator)
-     on generated chart images. -->
-
 ## Compared with
 
 Most tools reduce a comparison to one number for the whole image (pixels past a tolerance,
@@ -132,6 +154,8 @@ ImageMagick's `AE` and Resemble.js do), RMS (pytest-mpl) and SSIM (scikit-image'
 offered by jest-image-snapshot). For the budget, RMS and SSIM, I picked the loosest threshold
 that still catches all 140 changes, after seeing the results. That favours them: clusterdiff's
 settings were not tuned on these pairs.
+
+![Changes caught and anti-aliasing tolerated, per method](docs/figures/comparison.png)
 
 | Method | Changes caught (of 140) | Anti-aliasing tolerated (of 200) | Font engine (of 50) |
 |---|---|---|---|
@@ -170,28 +194,10 @@ group, and stays under 40 ms with the shift check ([timing](benchmark/timing.md)
 moves as a block, so the shift check forgives more of it. Without it, `text_noise` tolerated
 100 of 200 anti-aliasing pairs and none of the font-engine pairs.
 
-### A simple colour check is enough
-
-The colour check is deliberately simple: a pixel differs if any RGB channel moved by more than
-`color_tolerance` (25). It uses no colour space and no perceptual weighting. Tolerating noise is
-the cluster rule's job, so the colour check can stay strict and predictable. This check ran
-unchanged for years in production, and the [benchmark](benchmark/results.md) shows why it holds
-up on generated images:
-
-| Real change | Largest channel change | pixelmatch, default threshold, zero budget | clusterdiff default |
-|---|---|---|---|
-| Light grey grid line removed | 38 | 0 pixels differ: 0/20 caught | 20/20 caught |
-| One wafer die changes bin (e.g. green to blue) | up to 136 | 0 pixels differ on 9 of 10 wafers: 1/10 caught | 10/10 caught |
-
-A perceptual distance answers "would a person notice?". It weighs brightness most and colour
-least: at `threshold=0.2`, a pure brightness change must exceed about 53 levels to count, and
-bin 1 green (`#2ca02c`) to bin 3 blue (`#1f77b4`) stays under the cutoff. A regression test asks
-"did the output change?", and the plain per-channel check answers that.
-
-The cost of simplicity: RGB is not perceptually even. On a gradient colour scale (viridis), a
-tolerance of 25 sees a value change only once it moves 4 to 11% along the scale, depending on
-where it sits. For gradient images, lower `color_tolerance`: on the benchmark's parameter maps
-(steps of 3 to 10% of the scale), it catches 20 of 30 at 10, against 2 of 30 at 25.
+The colour check itself is a plain difference per RGB channel, on purpose. It catches a removed
+light grid line and a die that changed bin, which pixelmatch's perceptual distance misses (0 of
+20 grid lines and 1 of 10 dies caught). The [options guide](docs/options.md#color_tolerance-default-25)
+explains why it holds up.
 
 ## Choosing the options
 
@@ -230,7 +236,14 @@ The [timing table](benchmark/timing.md) gives the cost of each option on one 640
 The default takes 8 to 86 ms depending on how many pixels differ, and the connected rule is
 the fastest. `text_noise` adds about 20 to 35 ms. `shift_tolerance` is the expensive one:
 each cluster gets its own check, so noisy images take 400 ms or more with a shift of 1, unless
-it is used with the connected rule (40 ms at most).
+it is used with the connected rule (40 ms at most). `matches` stops at the first cluster, so a
+chart that fails takes about 7 ms, shift check included (about 45 ms with `text_noise`).
+
+Two of these settings at work:
+
+![A small die changes bin: missed with square 4, caught with square 2](docs/figures/small_die.png)
+
+![A ring marker removed: missed with strip 3, caught with the connected rule](docs/figures/connected_ring.png)
 
 Two settings deserve care in every context:
 
@@ -244,7 +257,117 @@ Two settings deserve care in every context:
 
 ## Usage
 
-<!-- Python API, CLI, batch mode over folders, HTML report. -->
+Not on PyPI yet. Install from GitHub:
+
+```sh
+uv add git+https://github.com/tirnanogh/clusterdiff
+```
+
+### Check for regressions
+
+`matches` answers pass or fail, and stops at the first cluster it finds. On a failing chart it
+takes about 7 ms ([timing](benchmark/timing.md)).
+
+```python
+from clusterdiff.compare import matches
+from clusterdiff.image import load_rgb
+
+def test_yield_chart():
+    reference = load_rgb("references/yield.png")
+    current = load_rgb("output/yield.png")
+    assert matches(reference, current)
+```
+
+### See what changed
+
+`compare` gives the same answer, and explains every differing pixel. `highlight` draws it: red
+for the clusters that failed, amber for the noise that was tolerated, the rest dimmed. I ran
+this as a separate step, only on the charts that failed.
+
+```python
+from clusterdiff.compare import compare
+from clusterdiff.highlight import highlight
+from clusterdiff.image import load_rgb, save_rgb
+
+result = compare(reference, current)
+save_rgb(highlight(current, result), "output/yield.diff.png")
+print(f"{result.cluster_pixels} px in clusters, {result.tolerated_mask.sum()} px tolerated")
+# 238 px in clusters, 0 px tolerated
+```
+
+That diff image is the one at the top of this page.
+
+### Ignore what changes on purpose
+
+A mask image skips a date, a timestamp or a live value. Black means not compared.
+
+```python
+from clusterdiff.image import load_mask
+
+ignore = load_mask("references/yield.mask.png")
+assert matches(reference, current, ignore=ignore)
+```
+
+### Charts whose text moves between runs
+
+The case that made me write this tool. A chart drawn in the browser lands its text a fraction
+of a pixel elsewhere at each load. `text_noise` forgives that, and keeps checking lines and
+colours.
+
+```python
+from clusterdiff.compare import Options
+
+CLIENT_SIDE = Options(text_noise=True, shift_tolerance=1)
+assert matches(reference, current, CLIENT_SIDE)
+```
+
+![Tick label redrawn 0.5 px away: a false alarm by default, tolerated by text_noise](docs/figures/text_noise_jitter.png)
+
+The price is that changed text is not caught either. Check the text that matters on its own, as
+text.
+
+### Markers, dots and other small shapes
+
+The connected rule judges a change by its size, not its shape, so a removed marker fails even
+when no straight strip fits in it.
+
+```python
+MARKERS = Options(cluster_rule="connected", min_group_pixels=40, group_diagonals=False)
+assert matches(reference, current, MARKERS)
+```
+
+[Choosing the options](#choosing-the-options) says which settings fit which images, and
+[the options, one by one](docs/options.md) shows each of them at work.
+
+## How it was built
+
+<!-- Draft from our sessions. Rewrite in my own words, and add or drop decisions. -->
+
+The rule itself is mine, from the first version: a colour check per channel, then a square and
+two strips that the differences must fill. Claude Code wrote most of this version's code, the
+benchmark and the figures. These are the choices that shaped it.
+
+- **The simple colour check stayed.** Claude described pixelmatch's perceptual distance. I
+  asked which was better, and the benchmark answered: the plain check catches a removed grid
+  line and a die that changed bin, where pixelmatch misses most of them.
+- **A readable scan by default.** Claude proposed a vectorized search with a summed-area table.
+  It stays as an option, but the default is the plain loop over differing pixels, which anyone
+  can follow and which is fast enough for charts.
+- **One option for text.** I asked for the best single option for text noise, with lines that
+  are clearly not text protected. We tried several (a separate grey tolerance from Claude, my
+  idea of matching neighbouring grey pixels). Measured, `text_noise` with its line guard beat
+  them, and the others were dropped.
+- **A stricter default.** My original strip was 2 px wide. The benchmark showed it misses every
+  removed 1 px line, so the default is now 1, and wider strips are documented trade-offs.
+- **Trade-offs are allowed, if nothing does better.** A setting that misses thin lines can still
+  be the right choice, for noise nothing else tolerates. But it is only listed if no setting
+  that catches more tolerates as much.
+- **A fair comparison.** The whole image moved by 1 px is left out of the comparison table,
+  because none of the other tools tries to handle it. It has its own paragraph.
+- **Fail fast, explain later.** As in my original, `matches` stops at the first cluster. The diff
+  image is a separate step.
+- **Only figures I can back.** Every number in this README was measured or counted, and claims
+  I could not back were cut.
 
 ## Development
 

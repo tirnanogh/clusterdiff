@@ -48,6 +48,19 @@ Steps 1 and 3 always run, the others are opt-in.
 uses no colour space and no perceptual weighting: the noise is handled by the cluster rule, so
 this check can stay strict and simple.
 
+**Why not a perceptual distance?** pixelmatch, used by Playwright, weighs brightness most and
+colour least, to answer "would a person notice?". At its default `threshold=0.2`, a pure
+brightness change must exceed about 53 levels to count, and bin 1 green (`#2ca02c`) to bin 3
+blue (`#1f77b4`) stays under the cutoff. A regression test asks "did the output change?", and
+the plain per-channel check answers that. On the [benchmark](../benchmark/results.md):
+
+| Real change | Largest channel change | pixelmatch, default threshold, zero budget | clusterdiff default |
+|---|---|---|---|
+| Light grey grid line removed | 38 | 0 pixels differ: 0/20 caught | 20/20 caught |
+| One wafer die changes bin (e.g. green to blue) | up to 136 | 0 pixels differ on 9 of 10 wafers: 1/10 caught | 10/10 caught |
+
+This check ran unchanged for years in production.
+
 **What it catches.** Anything that changes a colour by more than 25 levels on one channel. A
 light-grey grid line (217) on white (255) differs by 38: caught.
 

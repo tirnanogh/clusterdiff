@@ -14,6 +14,7 @@ from typing import Literal
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
+from matplotlib.patches import Patch
 from numpy.typing import NDArray
 
 from benchmark.charts import NOISE, REGRESSIONS, base_chart, render
@@ -257,7 +258,89 @@ def text_noise() -> None:
     figure("text_noise_changed_text", "real change", reference, renamed, settings, box=tick_area)
 
 
+def usage() -> None:
+    """The README's first example: one bar 2% taller, and what highlight() shows."""
+    chart = base_chart("bars", 0)
+    reference = render(chart)
+    current = render(REGRESSIONS["value +2%"](chart))
+    ys, xs = np.nonzero(diff_mask(reference, current, 0))
+    top, left = int(ys.mean()) - 30, int(xs.mean()) - 60
+    figure("usage_highlight", "real change", reference, current, {"Default": Options()}, box=(top, left, 60, 120))
+
+
+RESULTS = Path(__file__).parent.parent / "benchmark" / "results.md"
+
+COMPARED: dict[str, str] = {
+    "pixelmatch maxDiffPixels=0": "pixelmatch, Playwright defaults",
+    "pixel budget 65": "Pixel budget, 65 px",
+    "RMS 2 (pytest-mpl default)": "RMS 2 (pytest-mpl default)",
+    "RMS 1.3": "RMS 1.3",
+    "SSIM 0.9998": "SSIM 0.9998",
+    "clusterdiff default (square 4, strip 1)": "clusterdiff default",
+    "clusterdiff group 40 px, 4 neighbours, shift 1": "clusterdiff connected, 40 px",
+    "clusterdiff text noise, shift 1": "clusterdiff text_noise (trade-off)",
+    "clusterdiff strip 4, shift 1": "clusterdiff strip 4 (trade-off)",
+}
+"""Benchmark rows shown in the README comparison, and their labels."""
+
+CLUSTERDIFF_BLUE = "#257de0"
+OTHER_ORANGE = "#f47230"
+TEXT = "#222222"
+MUTED = "#6b6b6b"
+
+
+def benchmark_summary() -> dict[str, dict[str, int]]:
+    """Correct answers per group, for every method of the benchmark's summary table."""
+    lines = RESULTS.read_text().splitlines()
+    header = next(line for line in lines if line.startswith("| Method | Usable |"))
+    groups = [cell.strip() for cell in header.strip("|").split("|")][2:]
+    summary: dict[str, dict[str, int]] = {}
+    for line in lines[lines.index(header) + 2 :]:
+        if not line.startswith("|"):
+            break
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        summary[cells[0]] = {g: int(c.split("/")[0]) for g, c in zip(groups, cells[2:], strict=True)}
+    return summary
+
+
+def comparison() -> None:
+    """Changes caught and anti-aliasing tolerated, per method, read from benchmark/results.md."""
+    summary = benchmark_summary()
+    names = list(COMPARED)
+    caught = [sum(summary[n][g] for g in ("core", "thin line", "marker", "text change")) for n in names]
+    tolerated = [summary[n]["anti-aliasing"] for n in names]
+    colours = [CLUSTERDIFF_BLUE if n.startswith("clusterdiff") else OTHER_ORANGE for n in names]
+
+    fig = Figure(figsize=(10, 4.2), dpi=100)
+    canvas = FigureCanvasAgg(fig)
+    panels = ((caught, 140, "Real changes caught (of 140)"), (tolerated, 200, "Anti-aliasing tolerated (of 200)"))
+    rows = list(range(len(names)))[::-1]
+    for i, (values, total, title) in enumerate(panels):
+        ax = fig.add_subplot(1, 2, i + 1)
+        ax.barh(rows, values, height=0.6, color=colours)
+        for row, value in zip(rows, values, strict=True):
+            ax.text(value + total * 0.015, row, str(value), va="center", fontsize=9, color=TEXT)
+        ax.set_xlim(0, total * 1.12)
+        ax.set_yticks(rows)
+        ax.set_yticklabels([COMPARED[n] for n in names] if i == 0 else [], fontsize=9, color=TEXT)
+        ax.set_title(title, fontsize=10, color=TEXT, loc="left")
+        ax.tick_params(axis="x", colors=MUTED, labelsize=8)
+        ax.tick_params(axis="y", length=0)
+        ax.grid(axis="x", color="#e6e6e6", linewidth=0.8)
+        ax.set_axisbelow(True)
+        for side in ("top", "right", "left"):
+            ax.spines[side].set_visible(False)
+        ax.spines["bottom"].set_color("#cccccc")
+    handles = [Patch(color=CLUSTERDIFF_BLUE, label="clusterdiff"), Patch(color=OTHER_ORANGE, label="other methods")]
+    fig.legend(handles=handles, loc="lower center", ncol=2, frameon=False, fontsize=9)
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
+    OUT.mkdir(exist_ok=True)
+    canvas.print_png(OUT / "comparison.png")
+
+
 def main() -> None:
+    comparison()
+    usage()
     window_rule()
     strip_width()
     color_tolerance()

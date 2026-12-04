@@ -18,7 +18,11 @@ Alternatively (``Options.cluster_rule = "connected"``), the shape is ignored: im
 match if a connected group of at least ``min_group_pixels`` differing pixels exists (see
 :func:`clusters_connected`). This also catches curved or irregular changes that no straight
 strip fits in, such as a small marker removed from a line. Anti-aliasing noise along an edge
-forms long connected lines, though, so this rule needs ``shift_tolerance`` to pass any noise.
+forms long connected lines, though, so this rule fails on edge noise. Text noise breaks into
+small groups, and passes.
+
+:func:`compare` explains every differing pixel. :func:`matches` gives the same answer and stops
+at the first cluster found: use it for the regression check, and ``compare`` to see why.
 
 Two interchangeable methods find those windows (``Options.method``). They always give the
 same result:
@@ -36,7 +40,7 @@ same result:
     where the scan becomes slower.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -182,32 +186,16 @@ def compare(
     options: Options | None = None,
     ignore: BoolMask | None = None,
 ) -> Result:
-    """Compare two RGB images.
+    """Compare two RGB images, and explain every differing pixel.
 
     ``ignore`` marks pixels to skip (True = ignored), in reference image coordinates.
+
+    For a plain pass or fail, :func:`matches` gives the same answer and stops at the first
+    cluster. Use ``compare`` to see why, for instance with :func:`clusterdiff.highlight.highlight`.
     """
     opts = options if options is not None else Options()
-    _check_image(reference, "reference")
-    _check_image(current, "current")
-
-    reference_shape = reference.shape[:2]
-    height = min(reference.shape[0], current.shape[0])
-    width = min(reference.shape[1], current.shape[1])
-    size_mismatch = (
-        abs(reference.shape[0] - current.shape[0]) > opts.size_tolerance
-        or abs(reference.shape[1] - current.shape[1]) > opts.size_tolerance
-    )
-
-    reference = reference[:height, :width]
-    current = current[:height, :width]
-    diff = diff_mask(reference, current, opts.color_tolerance)
-    if ignore is not None:
-        if ignore.shape[:2] != reference_shape:
-            raise ValueError(f"ignore mask shape {ignore.shape[:2]} != reference shape {reference_shape}")
-        diff &= ~ignore[:height, :width]
-
-    text = text_noise(reference, current, diff, opts.line_guard) if opts.text_noise else np.zeros_like(diff)
-    candidates = diff & ~text
+    p = _prepare(reference, current, opts, ignore)
+    reference, current, diff, text, candidates = p.reference, p.current, p.diff, p.text, p.candidates
 
     shifted = np.zeros_like(diff)
 
@@ -231,8 +219,8 @@ def compare(
         clusters = clusters_scan(candidates, windows)
 
     return Result(
-        matches=not size_mismatch and not clusters.any(),
-        size_mismatch=size_mismatch,
+        matches=not p.size_mismatch and not clusters.any(),
+        size_mismatch=p.size_mismatch,
         diff_mask=diff,
         cluster_mask=clusters,
         text_noise_mask=text,
@@ -240,6 +228,74 @@ def compare(
         # a cluster that failed: keep only differing pixels that are not in a cluster.
         shifted_mask=shifted & candidates & ~clusters,
     )
+
+
+def matches(
+    reference: RGBImage,
+    current: RGBImage,
+    options: Options | None = None,
+    ignore: BoolMask | None = None,
+) -> bool:
+    """Whether two RGB images match, stopping at the first cluster found.
+
+    The regression check: same answer as ``compare(...).matches``, but it does not build the
+    masks that explain the result, and returns as soon as one cluster is found. When it fails,
+    call :func:`compare` to see why.
+    """
+    opts = options if options is not None else Options()
+    p = _prepare(reference, current, opts, ignore)
+    if p.size_mismatch:
+        return False
+
+    def moved(top: int, left: int, win_h: int, win_w: int) -> bool:
+        box = (top, left, win_h, win_w)
+        return window_moved(p.reference, p.current, box, opts.color_tolerance, opts.shift_tolerance)
+
+    forgive = moved if opts.shift_tolerance > 0 else None
+    if opts.cluster_rule == "connected":
+        found = find_groups(p.candidates, opts.min_group_pixels, forgive, diagonals=opts.group_diagonals)
+        return next(found, None) is None
+    if forgive is None and opts.method == "vectorized":
+        return not clusters_vectorized(p.candidates, _windows(opts)).any()
+    return next(find_windows(p.candidates, _windows(opts), forgive), None) is None
+
+
+@dataclass(frozen=True, slots=True)
+class _Prepared:
+    """What :func:`compare` and :func:`matches` share: the area both images cover, and the
+    differences left once ``ignore`` and ``text_noise`` are applied."""
+
+    reference: RGBImage
+    current: RGBImage
+    size_mismatch: bool
+    diff: BoolMask
+    text: BoolMask
+    candidates: BoolMask
+    """Differences that can form a cluster: ``diff`` minus ``text``."""
+
+
+def _prepare(reference: RGBImage, current: RGBImage, opts: Options, ignore: BoolMask | None) -> _Prepared:
+    _check_image(reference, "reference")
+    _check_image(current, "current")
+
+    reference_shape = reference.shape[:2]
+    height = min(reference.shape[0], current.shape[0])
+    width = min(reference.shape[1], current.shape[1])
+    size_mismatch = (
+        abs(reference.shape[0] - current.shape[0]) > opts.size_tolerance
+        or abs(reference.shape[1] - current.shape[1]) > opts.size_tolerance
+    )
+
+    reference = reference[:height, :width]
+    current = current[:height, :width]
+    diff = diff_mask(reference, current, opts.color_tolerance)
+    if ignore is not None:
+        if ignore.shape[:2] != reference_shape:
+            raise ValueError(f"ignore mask shape {ignore.shape[:2]} != reference shape {reference_shape}")
+        diff &= ~ignore[:height, :width]
+
+    text = text_noise(reference, current, diff, opts.line_guard) if opts.text_noise else np.zeros_like(diff)
+    return _Prepared(reference, current, size_mismatch, diff, text, diff & ~text)
 
 
 GREY_SPREAD = 16
@@ -325,6 +381,18 @@ def clusters_scan(
     ``Options.shift_tolerance``).
     """
     clusters = np.zeros_like(diff)
+    for top, left, win_h, win_w in find_windows(diff, windows, forgive):
+        clusters[top : top + win_h, left : left + win_w] = True
+    return clusters
+
+
+def find_windows(
+    diff: BoolMask, windows: Sequence[Window], forgive: Callable[[int, int, int, int], bool] | None = None
+) -> Iterator[tuple[int, int, int, int]]:
+    """Each window full of differences, as (top, left, height, width), as soon as it is found.
+
+    The search behind :func:`clusters_scan`. :func:`matches` stops at the first one.
+    """
     ys, xs = np.nonzero(diff)
     for y, x in zip(ys.tolist(), xs.tolist(), strict=True):
         for win_h, win_w in windows:
@@ -334,8 +402,7 @@ def clusters_scan(
                 continue
             if forgive is not None and forgive(top, left, win_h, win_w):
                 continue
-            clusters[top : y + 1, left : x + 1] = True
-    return clusters
+            yield top, left, win_h, win_w
 
 
 def clusters_connected(
@@ -350,6 +417,22 @@ def clusters_connected(
     bounding box (see ``Options.shift_tolerance``).
     """
     clusters = np.zeros_like(diff)
+    for group in find_groups(diff, min_pixels, forgive, diagonals):
+        for y, x in group:
+            clusters[y, x] = True
+    return clusters
+
+
+def find_groups(
+    diff: BoolMask,
+    min_pixels: int,
+    forgive: Callable[[int, int, int, int], bool] | None = None,
+    diagonals: bool = True,
+) -> Iterator[list[tuple[int, int]]]:
+    """Each connected group of at least ``min_pixels`` differing pixels, as soon as it is found.
+
+    The search behind :func:`clusters_connected`. :func:`matches` stops at the first one.
+    """
     for group in connected_groups(diff, diagonals):
         if len(group) < min_pixels:
             continue
@@ -358,17 +441,15 @@ def clusters_connected(
         top, left = min(ys), min(xs)
         if forgive is not None and forgive(top, left, max(ys) - top + 1, max(xs) - left + 1):
             continue
-        for y, x in group:
-            clusters[y, x] = True
-    return clusters
+        yield group
 
 
 NEIGHBOURS_4 = ((-1, 0), (1, 0), (0, -1), (0, 1))
 NEIGHBOURS_8 = (*NEIGHBOURS_4, (-1, -1), (-1, 1), (1, -1), (1, 1))
 
 
-def connected_groups(mask: BoolMask, diagonals: bool = True) -> list[list[tuple[int, int]]]:
-    """Groups of True pixels that touch, as (y, x) lists.
+def connected_groups(mask: BoolMask, diagonals: bool = True) -> Iterator[list[tuple[int, int]]]:
+    """Groups of True pixels that touch, as (y, x) lists, one group at a time.
 
     A flood fill: start from a pixel not yet seen, then keep adding its touching neighbours.
     With ``diagonals`` (8 neighbours) a checkerboard of differences is one single group,
@@ -377,7 +458,6 @@ def connected_groups(mask: BoolMask, diagonals: bool = True) -> list[list[tuple[
     neighbours = NEIGHBOURS_8 if diagonals else NEIGHBOURS_4
     height, width = mask.shape
     seen = np.zeros_like(mask)
-    groups: list[list[tuple[int, int]]] = []
     starts_y, starts_x = np.nonzero(mask)
     for start in zip(starts_y.tolist(), starts_x.tolist(), strict=True):
         if seen[start]:
@@ -393,8 +473,7 @@ def connected_groups(mask: BoolMask, diagonals: bool = True) -> list[list[tuple[
                 if 0 <= ny < height and 0 <= nx < width and mask[ny, nx] and not seen[ny, nx]:
                     seen[ny, nx] = True
                     to_visit.append((ny, nx))
-        groups.append(group)
-    return groups
+        yield group
 
 
 def clusters_vectorized(diff: BoolMask, windows: Sequence[Window]) -> BoolMask:

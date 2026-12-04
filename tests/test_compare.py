@@ -14,6 +14,7 @@ from clusterdiff.compare import (
     clusters_scan,
     clusters_vectorized,
     compare,
+    matches,
     solid_windows,
 )
 from clusterdiff.highlight import AMBER, RED, highlight
@@ -413,3 +414,53 @@ def test_highlight_colours_each_pixel_by_the_decision() -> None:
     assert tuple(image[22, 22]) == RED
     assert tuple(image[2, 2]) == AMBER
     assert tuple(image[10, 10]) == (255, 255, 255)  # unchanged white stays white
+
+
+# --- matches: the fast pass or fail ------------------------------------------------------------
+
+
+def _scattered_noise() -> RGBImage:
+    rng = np.random.default_rng(1)
+    img = blank()
+    img[rng.random((32, 32)) < 0.15] = (120, 120, 120)
+    return img
+
+
+AGREEMENT_PAIRS: dict[str, tuple[RGBImage, RGBImage]] = {
+    "identical": (blank(), blank()),
+    "scattered noise": (blank(), _scattered_noise()),
+    "solid block": (blank(), with_block(blank(), 10, 10, 6, 6)),
+    "line moved by 1 px": (
+        with_block(blank(), 10, 0, 1, 32, color=(128, 128, 128)),
+        with_block(blank(), 11, 0, 1, 32, color=(128, 128, 128)),
+    ),
+    "line removed": (with_block(blank(), 10, 0, 1, 32, color=(200, 200, 200)), blank()),
+    "grey block redrawn": (with_block(blank(), 8, 8, 6, 6, color=(90, 90, 90)), with_block(blank(), 8, 9, 6, 6, color=(90, 90, 90))),
+    "size mismatch": (blank(), blank(40, 40)),
+}
+
+AGREEMENT_OPTIONS: dict[str, Options] = {
+    "default": Options(),
+    "vectorized": Options(method="vectorized"),
+    "strip 3": Options(strip_width=3),
+    "shift 1": Options(shift_tolerance=1),
+    "connected": Options(cluster_rule="connected"),
+    "connected, 4 neighbours, shift 1": Options(cluster_rule="connected", group_diagonals=False, shift_tolerance=1),
+    "text noise": Options(text_noise=True),
+}
+
+
+@pytest.mark.parametrize("pair", AGREEMENT_PAIRS)
+@pytest.mark.parametrize("setting", AGREEMENT_OPTIONS)
+def test_matches_gives_the_same_answer_as_compare(pair: str, setting: str) -> None:
+    reference, current = AGREEMENT_PAIRS[pair]
+    opts = AGREEMENT_OPTIONS[setting]
+    assert matches(reference, current, opts) == compare(reference, current, opts).matches
+
+
+def test_matches_applies_the_ignore_mask() -> None:
+    current = with_block(blank(), 10, 10, 6, 6)
+    ignore = np.zeros((32, 32), dtype=np.bool_)
+    ignore[8:20, 8:20] = True
+    assert not matches(blank(), current)
+    assert matches(blank(), current, ignore=ignore)

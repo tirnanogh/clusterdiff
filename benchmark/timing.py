@@ -7,10 +7,11 @@ milliseconds, single-threaded.
 
 import statistics
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from benchmark.charts import HEIGHT_PX, NOISE, REGRESSIONS, WIDTH_PX, base_chart, render
-from clusterdiff.compare import Options, RGBImage, compare
+from clusterdiff.compare import Options, RGBImage, compare, matches
 
 REPEATS = 7
 
@@ -25,6 +26,13 @@ SETTINGS: dict[str, Options] = {
     'cluster_rule="connected", shift_tolerance=1': Options(cluster_rule="connected", shift_tolerance=1),
 }
 
+FAST: dict[str, Options] = {
+    "matches(), default": Options(),
+    "matches(), shift_tolerance=1": Options(shift_tolerance=1),
+    "matches(), text_noise=True, shift_tolerance=1": Options(text_noise=True, shift_tolerance=1),
+}
+"""The same comparisons with :func:`matches`, which stops at the first cluster found."""
+
 
 def pairs() -> dict[str, tuple[RGBImage, RGBImage]]:
     chart = base_chart("bars", 0)
@@ -37,11 +45,13 @@ def pairs() -> dict[str, tuple[RGBImage, RGBImage]]:
     }
 
 
-def median_ms(reference: RGBImage, current: RGBImage, options: Options) -> float:
+def median_ms(
+    reference: RGBImage, current: RGBImage, options: Options, run: Callable[[RGBImage, RGBImage, Options], object] = compare
+) -> float:
     runs: list[float] = []
     for _ in range(REPEATS):
         start = time.perf_counter()
-        compare(reference, current, options)
+        run(reference, current, options)
         runs.append((time.perf_counter() - start) * 1000)
     return statistics.median(runs)
 
@@ -52,13 +62,17 @@ def main() -> None:
     lines = [
         "# Cost per comparison",
         "",
-        f"Median of {REPEATS} runs, in ms, one {WIDTH_PX} x {HEIGHT_PX} chart, single-threaded.",
+        f"Median of {REPEATS} runs, in ms, one {WIDTH_PX} x {HEIGHT_PX} chart, single-threaded. "
+        "The `matches()` rows stop at the first cluster: fast when the images fail, the same cost when they pass.",
         "",
         "| Option | " + " | ".join(f"{c} ({compare(*images[c]).diff_pixels} px differ)" for c in columns) + " |",
         "|---|" + "---|" * len(columns),
     ]
     for name, opts in SETTINGS.items():
         cells = [f"{median_ms(*images[c], opts):.0f}" for c in columns]
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    for name, opts in FAST.items():
+        cells = [f"{median_ms(*images[c], opts, matches):.0f}" for c in columns]
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     text = "\n".join(lines) + "\n"
     print(text)

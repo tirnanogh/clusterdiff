@@ -92,8 +92,13 @@ square of 4 misses it, a square of 2 catches it.
 
 **Where it fails.** Edges blended differently (pixel snapping, a sub-pixel offset) form
 continuous 1 px lines along every edge: with strip 1 they fail, like a removed line, because
-in shape they are the same thing. Wider strips (3, 4) tolerate them, but then also miss thin
-lines and some small markers. No window setting does both.
+in shape they are the same thing. No window setting tolerates them and still catches thin
+lines.
+
+A wider strip is a trade-off you can choose. With `strip_width=4, shift_tolerance=1`, the
+[option sweep](../benchmark/sweep.md) tolerated every anti-aliasing pair (200 of 200), but
+missed every removed 1 px line and one marker of 10. A marker is crossed by its own line, so a
+removed one leaves a ring with gaps, and a 4 px strip may not fit in it.
 
 ---
 
@@ -130,11 +135,12 @@ of 92 pixels.
 
 ![A ring marker removed: missed with strip 3, caught with the connected rule](figures/connected_ring.png)
 
-**Where it fails.** Anti-aliasing along a long edge forms one long connected line, bigger than
-any group size worth using, so the rule needs `shift_tolerance` for noise that comes from a
-shift. Glyph noise is broken into small groups and tolerated better than by the default: the
-[option sweep](../benchmark/sweep.md) found 40 px groups with 4 neighbours and shift 1 to be the
-most noise-tolerant setting that still catches every change.
+**Where it fails.** Anti-aliasing along an edge forms one long connected line: this rule fails
+on any edge noise. Text noise is different, it breaks into small groups. With 40 px groups and
+`group_diagonals=False`, the [option sweep](../benchmark/sweep.md) tolerated 55 of 200
+anti-aliasing pairs, all of them text jitter. That is the most of any setting that still catches
+every change. On the benchmark, adding `shift_tolerance=1` to it changed nothing but the
+whole-image shifts.
 
 ### `group_diagonals` (True)
 
@@ -181,6 +187,14 @@ that must be checked, or check it another way (DOM, OCR).
 
 `line_guard` sets what counts as a line. Raise it only if the chart has text taller than 16 px.
 Lower values catch shorter lines but treat tall glyph strokes as lines.
+
+**A one-off use.** After a renderer change (a new font engine, a browser or library upgrade),
+every reference image changes at once. One pass with
+`text_noise=True, strip_width=4, shift_tolerance=1` shows whether anything other than the
+rendering changed. On the benchmark, it tolerated every font-engine change (50 of 50) and
+every anti-aliasing pair (200 of 200). It also misses changed text, removed thin lines and some
+markers, which is easier to accept for one check than on every run. If nothing else changed,
+regenerate all the references.
 
 ---
 

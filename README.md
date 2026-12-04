@@ -1,6 +1,7 @@
 # clusterdiff
 
-**Image comparison for visual regression testing that ignores anti-aliasing noise but catches real changes.**
+**Image comparison for visual regression testing of generated images (charts, diagrams, rendered
+UIs): it ignores anti-aliasing noise but catches real changes.**
 
 > Status: early development. The outline below is the plan; sections fill in as the code lands.
 
@@ -13,6 +14,18 @@
      Then font smoothing and anti-aliasing change from run to run and from machine to machine, so
      exact comparison is flaky, and a global "max N differing pixels" budget either lets real
      regressions through or keeps failing on noise. -->
+
+## How it started
+
+<!-- In my voice. A previous job: porting UI tests from TestComplete to Selenium. TestComplete had
+     an image compare API (mask, tolerance, pixel budget); Selenium had nothing equivalent.
+     After a week trying existing tools (ImageMagick, built for photos), I wrote my own in a
+     couple of hours: first a pixel budget, which failed on noise or let changes through; then,
+     by testing, the cluster rule. It ran for years on thousands of statistical charts: wafer
+     maps and about 20 other chart types, each with its own options.
+     This repo: recreate with Claude Code something I built long ago and liked, and show the
+     approach: a real problem solved with an algorithm, then a benchmark to challenge each
+     choice. Link to "How it was built" (my decisions vs AI proposals). -->
 
 ## The idea: tolerate scattered differences, reject solid ones
 
@@ -27,7 +40,17 @@
 
 ## When to use it
 
-<!-- Common thread: images with nothing inside to target, compared across runs or machines whose
+<!-- Target category: generated images, not photos. Images drawn by code (flat colours, sharp
+     edges, text, thin lines) and not too complex, so a real change stands out as a solid block.
+     The original use case: thousands of statistical charts of about 20 types, each with its own
+     options. Wafer maps are the clearest example: each die drawn as a cell coloured by its bin
+     or by a parameter value. A die that changes bin is a solid block of a new colour,
+     so it fails; anti-aliasing along the die borders is thin and scattered, so it passes.
+     The benchmark measures two limits on wafer maps: a die smaller than `square` px needs a
+     lower `square`; on a gradient colour scale, a small value change stays below
+     color_tolerance unless it is lowered (25 held well for years on bin colours).
+     The same holds for any rendered, synthetic image.
+     Common thread: images with nothing inside to target, compared across runs or machines whose
      rendering noise varies.
      - Canvas-based charts in web apps (Chart.js, ECharts, Plotly in WebGL mode): a <canvas> has
        no DOM inside.
@@ -39,6 +62,9 @@
      - Rendered documents and maps: PDF pages as images, map tiles.
 
      When it is not the right tool:
+     - Photos, textures, gradients, very dense or busy images: natural noise forms solid blocks
+       everywhere, so the cluster rule has nothing to separate. Perceptual metrics (SSIM, ImageMagick
+       compare) or AI tools are designed for those.
      - The parts can be checked as elements: DOM or text assertions are more precise.
      - Every pixel must match: a zero pixel budget or a hash is simpler.
      - Rendering noise cannot be avoided and every 1-pixel line matters: the default catches
@@ -52,13 +78,43 @@
 
 ## Compared with
 
-<!-- Short and factual, no knocking:
-     - Playwright toHaveScreenshot: pixelmatch with a per-pixel threshold and a global
-       maxDiffPixels / maxDiffPixelRatio budget; masks need element locators.
-     - pytest-mpl: a single RMS tolerance over the whole image.
-     clusterdiff complements them: it can compare the screenshots those tools take. -->
+- **Playwright `toHaveScreenshot`** uses [pixelmatch](https://github.com/mapbox/pixelmatch): a
+  perceptual colour distance per pixel (YIQ, `threshold=0.2` by default) with anti-aliasing
+  detection, then one budget for the whole image (`maxDiffPixels` / `maxDiffPixelRatio`).
+  Masks are given as element locators.
+- **pytest-mpl** compares matplotlib figures with a single RMS tolerance over the whole image.
+- **ImageMagick `compare`** (AE, RMSE, SSIM, `-fuzz`) and AI visual tools give one score per
+  image and are mostly designed with photos in mind.
+
+clusterdiff targets generated images, where a faint 1 px line matters and edge blending does not.
+It complements these tools: it can compare the screenshots they take.
+
+### A simple colour check is enough
+
+The colour check is deliberately simple: a pixel differs if any RGB channel moved by more than
+`color_tolerance` (25). It uses no colour space and no perceptual weighting. Tolerating noise is
+the cluster rule's job, so the colour check can stay strict and predictable. This check ran
+unchanged for years in production, and the [benchmark](benchmark/results.md) shows why it holds
+up on generated images:
+
+| Real change | Largest channel change | pixelmatch, default threshold, zero budget | clusterdiff default |
+|---|---|---|---|
+| Light grey grid line removed | 38 | 0 pixels differ: 0/20 caught | 20/20 caught |
+| One wafer die changes bin (e.g. green to blue) | up to 136 | 0 pixels differ on 9 of 10 wafers: 1/10 caught | 10/10 caught |
+
+A perceptual distance answers "would a person notice?". It weighs brightness most and colour
+least: at `threshold=0.2`, a pure brightness change must exceed about 53 levels to count, and
+bin 1 green (`#2ca02c`) to bin 3 blue (`#1f77b4`) stays under the cutoff. A regression test asks
+"did the output change?", and the plain per-channel check answers that.
+
+The cost of simplicity: RGB is not perceptually even. On a gradient colour scale (viridis), a
+tolerance of 25 sees a value change only once it moves 4 to 11% along the scale, depending on
+where it sits. For gradient images, lower `color_tolerance`: on the benchmark's parameter maps
+(steps of 3 to 10% of the scale), it catches 20 of 30 at 10, against 2 of 30 at 25.
 
 ## Choosing the options
+
+How each option works, what it catches and where it fails, with figures: [docs/options.md](docs/options.md).
 
 No single setting suits every image. Charts with 1-pixel grid lines, pages rendered by different
 browsers and icons with small curved shapes each need a different trade-off. The options can
@@ -77,6 +133,7 @@ change above `color_tolerance`, even 1 pixel thick, and every extra tolerance is
 | Small curved shapes: markers, dots, icons | `cluster_rule="connected", min_group_pixels=20, shift_tolerance=1` | Judges a change by its size, not its shape, so a ring or a removed marker is caught even though no straight strip fits in it. Also caught all 110 changes. |
 | Same image could shift by a pixel (a different browser, a margin or a scrollbar) | add `shift_tolerance=1` to any setting | Content that moved as a whole is forgiven; content that changed is not. |
 | Renderers that blend edges differently (pixel snapping, sub-pixel positions) | `strip_width=3, shift_tolerance=1` | Tolerates edges blended over two pixels (56 of the 80 noise variants passed), **but misses faint 1 px lines and some small markers.** Use it only where those cannot regress, or mask them. |
+| Text whose anti-aliasing changes between runs (a chart drawn client-side, another font engine) and cannot be pinned | `text_noise=True, shift_tolerance=1` | Ignores text: every grey-to-grey change is forgiven, except on a straight run of 16 px or more, so a removed grid line or axis is still caught. Tolerated all the text jitter and 34 of 50 font-engine changes, and caught every non-text regression. **Changed text is not caught**: mask the text that must be checked. |
 | Noise that looks like dithering or a checkerboard | window rule (the default), or `group_diagonals=False` | Scattered pixels never fill a window. With the connected rule, diagonal neighbours would join them into one big group. |
 | Large or very noisy images, no shift tolerance needed | `method="vectorized"` | Same result as the default scan; the cost depends on the image size, not the number of differences. |
 
@@ -86,8 +143,9 @@ Two settings deserve care in every context:
   other option. A light-grey grid line on white differs by about 36 levels, so a tolerance of 40
   would miss its removal.
 - **Text drawn by a different font engine** (hinting on or off, another OS) changes glyph shapes,
-  not just their position. No option tolerates that without also missing changed text. Keep the
-  font rendering fixed between runs, or mask text that is expected to change.
+  not just their position. No option tolerates that without also missing changed text: keep the
+  font rendering fixed between runs when you can. When you cannot, `text_noise=True` gives up
+  on text on purpose and keeps checking everything else.
 
 ## Usage
 

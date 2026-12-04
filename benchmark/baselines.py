@@ -1,8 +1,7 @@
 """Whole-image scores used by the common comparison tools, for the benchmark's baselines.
 
 Written here with NumPy and full types, so pyright strict can check them. Each one follows a
-reference implementation, named in its docstring, and gives the same values.
-"""
+reference implementation, named in its docstring, and gives the same values."""
 
 import numpy as np
 from numpy.typing import NDArray
@@ -15,8 +14,8 @@ type Floats = NDArray[np.float64]
 def rms(a: RGBImage, b: RGBImage) -> float:
     """Root mean square of the channel differences, the score behind pytest-mpl's ``tol``.
 
-    Same formula as matplotlib's ``matplotlib.testing.compare.calculate_rms``.
-    """
+    Same formula as matplotlib's ``matplotlib.testing.compare.calculate_rms``."""
+
     delta = a.astype(np.float64) - b.astype(np.float64)
     return float(np.sqrt((delta**2).mean()))
 
@@ -31,8 +30,8 @@ def ssim(a: RGBImage, b: RGBImage) -> float:
 
     Same result as scikit-image's ``structural_similarity(a, b, channel_axis=2,
     data_range=255)`` with its defaults: 7 x 7 uniform windows, sample covariance, the border
-    left out, then the mean over the three channels.
-    """
+    left out, then the mean over the three channels."""
+
     c1 = (SSIM_K1 * 255) ** 2
     c2 = (SSIM_K2 * 255) ** 2
     n = SSIM_WINDOW * SSIM_WINDOW
@@ -52,6 +51,7 @@ def ssim(a: RGBImage, b: RGBImage) -> float:
 
 def _window_mean(image: Floats) -> Floats:
     """Mean of every SSIM_WINDOW x SSIM_WINDOW window that fits in the image (summed-area table)."""
+
     w = SSIM_WINDOW
     table = np.zeros((image.shape[0] + 1, image.shape[1] + 1))
     table[1:, 1:] = image.cumsum(axis=0).cumsum(axis=1)

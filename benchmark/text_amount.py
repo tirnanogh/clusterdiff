@@ -8,8 +8,7 @@ of the labels moved by a fraction of a pixel, like text drawn client-side betwee
 Every pair is noise: a method gives the right answer when the images match.
 
 A whole-image score (a pixel budget, RMS, SSIM) adds up the differences, so more text means a
-higher score for the same jitter. The cluster rule judges each spot on its own.
-"""
+higher score for the same jitter. The cluster rule judges each spot on its own."""
 
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
@@ -31,21 +30,25 @@ COLUMNS = 8
 type Check = Callable[[RGBImage, RGBImage], bool]
 
 METHODS: dict[str, Check] = {
-    "pixel budget 65": lambda a, b: int(diff_mask(a, b, 25).sum()) <= 65,
-    "RMS 1.3": lambda a, b: rms(a, b) <= 1.3,
-    "SSIM 0.9998": lambda a, b: ssim(a, b) >= 0.9998,
+    "pixel budget 19": lambda a, b: int(diff_mask(a, b, 25).sum()) <= 19,
+    "RMS 0.89": lambda a, b: rms(a, b) <= 0.89,
+    "SSIM 0.99993": lambda a, b: ssim(a, b) >= 0.99993,
     "clusterdiff default": lambda a, b: matches(a, b),
     "clusterdiff strip 3": lambda a, b: matches(a, b, Options(strip_width=3)),
+    "clusterdiff connected, 10 px, 4 neighbours": lambda a, b: matches(
+        a, b, Options(cluster_rule="connected", min_group_pixels=10, group_diagonals=False)
+    ),
     "clusterdiff connected, 40 px, 4 neighbours": lambda a, b: matches(
         a, b, Options(cluster_rule="connected", min_group_pixels=40, group_diagonals=False)
     ),
     "clusterdiff text_noise": lambda a, b: matches(a, b, Options(text_noise=True)),
 }
-"""The whole-image thresholds are the benchmark's loosest that still catch every change."""
+"""The whole-image thresholds are the benchmark's loosest that still catch every change of the verdict."""
 
 
 def draw(labels: int, seed: int, jitter: float) -> RGBImage:
     """A grid of ``labels`` short labels, then (if ``jitter``) about half of them moved."""
+
     rng = np.random.default_rng(seed)
     fig = Figure(figsize=(WIDTH_PX / DPI, HEIGHT_PX / DPI), dpi=DPI)
     canvas = FigureCanvasAgg(fig)

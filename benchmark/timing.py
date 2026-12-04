@@ -2,8 +2,7 @@
 
 Run with ``uv run python -m benchmark.timing`` on an otherwise idle machine. Results are printed
 and written to ``benchmark/timing.md``. Each figure is the median of several runs, in
-milliseconds, single-threaded.
-"""
+milliseconds, single-threaded."""
 
 import statistics
 import time

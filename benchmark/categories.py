@@ -15,8 +15,7 @@ Not every case deserves the same weight:
 * A **whole-image shift** of 1 px is a specific case: passing it is a bonus, failing it is fine.
 * A **small die** or a **gradient step** on a wafer map is a real change that depends on the image
   type, not on the noise: it shows which ``square`` or ``color_tolerance`` that type needs. It is
-  reported, but left out of the verdict, as such images get their own setting.
-"""
+  reported, but left out of the verdict, as such images get their own setting."""
 
 from typing import Literal
 
@@ -29,6 +28,9 @@ ALL_GROUPS: tuple[Group, ...] = (*REGRESSION_GROUPS, *NOISE_GROUPS)
 GROUP: dict[str, Group] = {
     "value +2%": "core",
     "tick label changed": "text change",
+    "digit changed, 7 pt": "text change",
+    "digit changed, 9 pt": "text change",
+    "digit changed, 11 pt": "text change",
     "legend moved": "core",
     "series colour changed": "core",
     "missing marker": "marker",
@@ -52,8 +54,8 @@ def verdict(correct: dict[Group, int], total: dict[Group, int]) -> str:
     """Whether a setting is usable, from its correct answers per group.
 
     Missing a core regression rules a setting out. Missing thin lines, markers or text changes
-    is a trade-off: the verdict names what is missed.
-    """
+    is a trade-off: the verdict names what is missed."""
+
     if correct["core"] < total["core"]:
         return "no: misses core regressions"
     trade_offs: tuple[Group, ...] = ("thin line", "marker", "text change")

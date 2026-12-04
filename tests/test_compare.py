@@ -55,6 +55,7 @@ def test_small_color_shift_within_tolerance_matches() -> None:
 
 def test_scattered_noise_matches_even_with_many_differing_pixels() -> None:
     """A checkerboard differs on half the pixels, but never forms a solid block."""
+
     current = blank()
     current[::2, ::2] = BLACK
     current[1::2, 1::2] = BLACK
@@ -66,8 +67,8 @@ def test_scattered_noise_matches_even_with_many_differing_pixels() -> None:
 def test_one_pixel_edge_shift_fails_by_default_but_matches_when_tolerated() -> None:
     """An edge moved by one pixel leaves thin lines of differences.
 
-    The default catches every change, so it fails. Tolerating it is an explicit choice.
-    """
+    The default catches every 1 px line, so it fails. Tolerating it is an explicit choice."""
+
     reference = with_block(blank(), 8, 8, 16, 10)
     current = with_block(blank(), 8, 9, 16, 10)
     assert not compare(reference, current).matches
@@ -96,6 +97,7 @@ def test_thin_strip_fails(h: int, w: int) -> None:
 
 def test_one_pixel_line_fails_by_default_but_passes_with_strip_width_2() -> None:
     """The trade-off of strip_width, documented as a test: 2 is blind to 1-pixel lines."""
+
     current = with_block(blank(), 16, 0, 1, 32)
     assert not compare(blank(), current).matches
     assert compare(blank(), current, Options(strip_width=2)).matches
@@ -172,6 +174,7 @@ def test_solid_windows_larger_than_image_finds_nothing() -> None:
 @pytest.mark.parametrize("density", [0.1, 0.5, 0.8, 0.95])
 def test_scan_and_vectorized_find_the_same_clusters(density: float) -> None:
     """The two methods are interchangeable: same clusters on random masks of any density."""
+
     rng = np.random.default_rng(seed=0)
     windows = [(4, 4), (2, 8), (8, 2), (1, 1), (1, 30)]
     for _ in range(20):
@@ -219,6 +222,7 @@ def test_whole_image_shifted_by_one_pixel_matches_with_shift_tolerance() -> None
 
 def test_change_in_a_shifted_image_still_fails_with_shift_tolerance() -> None:
     """The moved content is forgiven, the changed content is not."""
+
     reference = with_block(with_block(blank(), 4, 4, 1, 20), 8, 8, 10, 10, color=(0, 90, 200))
     changed = with_block(reference, 8, 8, 10, 10, color=(200, 30, 30))
     current = blank()
@@ -230,6 +234,7 @@ def test_change_in_a_shifted_image_still_fails_with_shift_tolerance() -> None:
 
 def test_solid_change_still_fails_with_shift_tolerance() -> None:
     """Inside a new block, no pixel has a match nearby in the old image."""
+
     assert not compare(blank(), with_block(blank(), 10, 10, 6, 6), THIN_LINES).matches
 
 
@@ -240,6 +245,7 @@ def test_negative_shift_tolerance_is_rejected() -> None:
 
 def glyph(rows: list[str], scale: int = 4) -> RGBImage:
     """A blocky glyph from a text pattern (# = ink), each cell drawn as scale x scale pixels."""
+
     img = blank()
     for row, line in enumerate(rows):
         for col, cell in enumerate(line):
@@ -250,6 +256,7 @@ def glyph(rows: list[str], scale: int = 4) -> RGBImage:
 
 def test_changed_digit_fails_even_with_shift_tolerance() -> None:
     """Each new ink pixel of the 8 has old ink within 1 px, but no single offset turns 4 into 8."""
+
     four = glyph([".#.#.", ".#.#.", ".###.", "...#.", "...#."])
     eight = glyph([".###.", ".#.#.", ".###.", ".#.#.", ".###."])
     assert not compare(four, eight, THIN_LINES).matches
@@ -262,6 +269,7 @@ CONNECTED = Options(cluster_rule="connected", min_group_pixels=20)
 
 def ring(outer: float = 5.5, inner: float = 3.0) -> RGBImage:
     """A dark ring, like a hollow marker: curved, never 3 px wide in a straight line."""
+
     yy, xx = np.mgrid[0:32, 0:32]
     distance = np.hypot(yy - 16, xx - 16)
     img = blank()
@@ -281,8 +289,19 @@ def test_group_smaller_than_min_group_pixels_matches() -> None:
     assert not compare(blank(), current, Options(cluster_rule="connected", min_group_pixels=16)).matches
 
 
+def test_solid_change_of_39_pixels_is_missed_by_40_px_groups_but_caught_by_default() -> None:
+    """The trade-off of big groups: a real change one pixel under the size passes."""
+
+    current = with_block(blank(), 10, 10, 3, 13)  # 39 connected pixels, like a changed small digit
+    big_groups = Options(cluster_rule="connected", min_group_pixels=40, group_diagonals=False)
+    assert compare(blank(), current, big_groups).matches
+    assert matches(blank(), current, big_groups)
+    assert not compare(blank(), current).matches
+
+
 def test_diagonal_pixels_belong_to_the_same_group() -> None:
     """Diagonals count as touching: a checkerboard is one big group, unlike with windows."""
+
     current = blank()
     current[::2, ::2] = BLACK
     current[1::2, 1::2] = BLACK
@@ -324,6 +343,7 @@ DARK_GREY = (70, 70, 70)
 
 def test_grey_text_redrawn_differently_matches_with_text_noise() -> None:
     """Anti-aliased text redrawn darker: grey to grey, forgiven as text noise."""
+
     reference = with_block(blank(), 8, 8, 10, 10, color=GREY)
     current = with_block(blank(), 8, 8, 10, 10, color=DARK_GREY)
     assert not compare(reference, current).matches
@@ -344,6 +364,7 @@ def test_grey_to_colour_change_still_fails_with_text_noise() -> None:
 
 def test_removed_light_grid_line_still_fails_with_text_noise() -> None:
     """A line is longer than any glyph: the line guard keeps it."""
+
     grid_line = with_block(blank(), 10, 0, 1, 32, color=(217, 217, 217))
     assert not compare(grid_line, blank(), TEXT_NOISE).matches
     assert not compare(blank(), grid_line, TEXT_NOISE).matches
@@ -357,6 +378,7 @@ def test_grey_line_shorter_than_line_guard_is_taken_as_text() -> None:
 
 def test_text_noise_also_forgives_changed_text() -> None:
     """The caveat, documented as a test: a "4" turned into an "8" is forgiven too."""
+
     four = glyph([".#.#.", ".#.#.", ".###.", "...#.", "...#."])
     eight = glyph([".###.", ".#.#.", ".###.", ".#.#.", ".###."])
     assert not compare(four, eight).matches

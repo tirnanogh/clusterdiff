@@ -1,8 +1,7 @@
 """Option sweep: which settings pass the most noise while missing the fewest regressions.
 
 Run with ``uv run python -m benchmark.sweep``. Results are printed and written to
-``benchmark/sweep.md``. Uses the same generated pairs as the benchmark.
-"""
+``benchmark/sweep.md``. Uses the same generated pairs as the benchmark."""
 
 import itertools
 from concurrent.futures import ProcessPoolExecutor
@@ -22,7 +21,7 @@ def settings() -> dict[str, Options]:
         found[name] = Options(
             strip_width=strip, strip_length=length, square=square, shift_tolerance=shift, text_noise=text
         )
-    for size, diagonals, shift, text in itertools.product((10, 20, 40, 80), (True, False), (0, 1), texts):
+    for size, diagonals, shift, text in itertools.product((10, 20, 30, 40, 80), (True, False), (0, 1), texts):
         name = f"connected: {size} px, {8 if diagonals else 4} neighbours, shift {shift}, text noise {'on' if text else 'off'}"
         found[name] = Options(
             cluster_rule="connected",
@@ -51,6 +50,7 @@ class Score:
 
 def evaluate(pair: Pair) -> tuple[Pair, dict[str, bool]]:
     """For one pair, whether each setting says the images match."""
+
     reference, current = images(pair)
     return pair, {name: compare(reference, current, opts).matches for name, opts in SETTINGS.items()}
 
@@ -76,8 +76,8 @@ def outclassed(s: Score, scores: list[Score]) -> bool:
     """Whether another setting does at least as well on every judged group, and better on one.
 
     A trade-off (a setting that misses thin lines, markers or text changes) is only worth
-    choosing if it tolerates noise that no setting missing less can tolerate.
-    """
+    choosing if it tolerates noise that no setting missing less can tolerate."""
+
     return any(
         all(t.correct[g] >= s.correct[g] for g in JUDGED) and any(t.correct[g] > s.correct[g] for g in JUDGED)
         for t in scores
@@ -87,8 +87,8 @@ def outclassed(s: Score, scores: list[Score]) -> bool:
 def report(scores: list[Score]) -> str:
     """Usable settings, grouped by identical outcome, best noise tolerance first.
 
-    Trade-off settings are listed only when no other setting outclasses them.
-    """
+    Trade-off settings are listed only when no other setting outclasses them."""
+
     usable = [
         s for s in scores
         if s.verdict == "yes" or (not s.verdict.startswith("no") and not outclassed(s, scores))

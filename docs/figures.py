@@ -4,8 +4,7 @@ Run with ``uv run python -m docs.figures``. Every figure is drawn here, from sma
 images or from crops of the benchmark's generated charts, and written to ``docs/figures/``.
 
 Each figure shows the reference, the current image, then what clusterdiff sees with one or more
-settings, drawn by the library's :func:`clusterdiff.highlight.highlight`.
-"""
+settings, drawn by the library's :func:`clusterdiff.highlight.highlight`."""
 
 from dataclasses import replace
 from pathlib import Path
@@ -36,12 +35,14 @@ type Change = Literal["noise", "real change"]
 
 def seen(reference: RGBImage, current: RGBImage, opts: Options) -> tuple[RGBImage, bool]:
     """What clusterdiff sees: the library's own highlight image, and its answer."""
+
     result = compare(reference, current, opts)
     return highlight(current, result), result.matches
 
 
 def verdict(matches: bool, change: Change) -> tuple[str, bool]:
     """Panel caption, and whether clusterdiff gave the right answer."""
+
     if change == "noise":
         return ("matches: tolerated", True) if matches else ("fails: false alarm", False)
     return ("matches: missed", False) if matches else ("fails: caught", True)
@@ -63,8 +64,8 @@ def figure(
 
     ``change`` says what the pair is, so each panel can say whether the answer was right.
     The comparison always runs on the whole images. ``box`` only crops what is shown, so a
-    long line keeps its full length even when the figure shows a piece of it.
-    """
+    long line keeps its full length even when the figure shows a piece of it."""
+
     def shown(image: RGBImage) -> RGBImage:
         return image if box is None else crop(image, *box)
 
@@ -136,6 +137,7 @@ def crop(image: RGBImage, top: int, left: int, height: int, width: int) -> RGBIm
 
 def window_rule() -> None:
     """Scattered noise is tolerated, a solid block fails."""
+
     rng = np.random.default_rng(3)
     current = blank()
     noise = rng.random((24, 24)) < 0.15
@@ -146,12 +148,14 @@ def window_rule() -> None:
 
 def strip_width() -> None:
     """A removed 1 px line: strip 1 catches it, strip 2 lets it through."""
+
     reference = block(blank(), 11, 0, 1, 24, (180, 180, 180))
     figure("strip_width", "real change", reference, blank(), {"strip_width=1 (default)": Options(), "strip_width=2": Options(strip_width=2)})
 
 
 def color_tolerance() -> None:
     """A light grid line is 38 levels from white: seen at 25, invisible at 40."""
+
     reference = block(blank(), 11, 0, 1, 24, (217, 217, 217))
     figure(
         "color_tolerance",
@@ -164,6 +168,7 @@ def color_tolerance() -> None:
 
 def gradient_step() -> None:
     """One die moved 5% along a gradient colour scale."""
+
     wafer = base_wafer("wafer gradient", 1)
     reference = render_wafer(wafer)
     current = render_wafer(WAFER_REGRESSIONS["die value +5% of scale"](wafer))
@@ -181,6 +186,7 @@ def gradient_step() -> None:
 
 def small_die() -> None:
     """A 4 px die changes bin: too small for the default 4 x 4 square once its border is drawn."""
+
     wafer = base_wafer("wafer bins, small dies", 0)
     reference = render_wafer(wafer)
     current = render_wafer(WAFER_REGRESSIONS["small die changed bin"](wafer))
@@ -198,6 +204,7 @@ def small_die() -> None:
 
 def shift_tolerance() -> None:
     """A line moved by 1 px is forgiven, a 4 turned into an 8 is not."""
+
     reference = block(blank(), 11, 0, 1, 24, (110, 110, 110))
     current = block(blank(), 12, 0, 1, 24, (110, 110, 110))
     shift = {"shift_tolerance=0 (default)": Options(), "shift_tolerance=1": Options(shift_tolerance=1)}
@@ -209,6 +216,7 @@ def shift_tolerance() -> None:
 
 def connected_rule() -> None:
     """A hollow marker removed: no straight strip fits in it, a connected group does."""
+
     figure(
         "connected_ring",
         "real change",
@@ -223,6 +231,7 @@ def connected_rule() -> None:
 
 def diagonals() -> None:
     """A checkerboard: single pixels for windows, one big group with diagonals."""
+
     current = blank()
     current[::2, ::2] = (120, 120, 120)
     current[1::2, 1::2] = (120, 120, 120)
@@ -242,6 +251,7 @@ def diagonals() -> None:
 
 def text_noise() -> None:
     """Real chart crops: text jitter forgiven, a removed grid line kept, changed text forgiven."""
+
     chart = base_chart("bars", 0)
     reference = render(chart)
     settings = {"Default": Options(), "text_noise=True": Options(text_noise=True)}
@@ -260,6 +270,7 @@ def text_noise() -> None:
 
 def usage() -> None:
     """The README's first example: one bar 2% taller, and what highlight() shows."""
+
     chart = base_chart("bars", 0)
     reference = render(chart)
     current = render(REGRESSIONS["value +2%"](chart))
@@ -272,11 +283,12 @@ RESULTS = Path(__file__).parent.parent / "benchmark" / "results.md"
 
 COMPARED: dict[str, str] = {
     "pixelmatch maxDiffPixels=0": "pixelmatch, Playwright defaults",
-    "pixel budget 65": "Pixel budget, 65 px",
+    "pixel budget 19": "Pixel budget, 19 px",
+    "RMS 0.89": "RMS 0.89",
+    "SSIM 0.99993": "SSIM 0.99993",
     "RMS 2 (pytest-mpl default)": "RMS 2 (pytest-mpl default)",
-    "RMS 1.3": "RMS 1.3",
-    "SSIM 0.9998": "SSIM 0.9998",
     "clusterdiff default (square 4, strip 1)": "clusterdiff default",
+    "clusterdiff group 10 px, 4 neighbours": "clusterdiff connected, 10 px",
     "clusterdiff group 40 px, 4 neighbours, shift 1": "clusterdiff connected, 40 px",
     "clusterdiff text noise, shift 1": "clusterdiff text_noise, shift 1 (trade-off)",
     "clusterdiff strip 4, shift 1": "clusterdiff strip 4 (trade-off)",
@@ -291,6 +303,7 @@ MUTED = "#6b6b6b"
 
 def benchmark_summary() -> dict[str, dict[str, int]]:
     """Correct answers per group, for every method of the benchmark's summary table."""
+
     lines = RESULTS.read_text().splitlines()
     header = next(line for line in lines if line.startswith("| Method | Usable |"))
     groups = [cell.strip() for cell in header.strip("|").split("|")][2:]
@@ -305,6 +318,7 @@ def benchmark_summary() -> dict[str, dict[str, int]]:
 
 def benchmark_variants() -> dict[str, dict[str, int]]:
     """Correct answers per noise variant, for every method of the benchmark's per-variant table."""
+
     lines = RESULTS.read_text().splitlines()
     header = next(line for line in lines if line.startswith("| Variant | Group |"))
     methods = [cell.strip() for cell in header.strip("|").split("|")][2:]
@@ -320,7 +334,7 @@ def benchmark_variants() -> dict[str, dict[str, int]]:
 
 
 COMPARISON_PANELS: tuple[tuple[str, str | None, int], ...] = (
-    ("Real changes caught (of 140)", None, 140),
+    ("Real changes caught (of 200)", None, 200),
     ("Slight text jitter, 0.2 px (of 50)", "text jitter 0.2 px", 50),
     ("Heavier text jitter, 0.5 px (of 50)", "text jitter 0.5 px", 50),
     ("Edges, pixel snapping off (of 50)", "pixel snapping off", 50),
@@ -330,6 +344,7 @@ COMPARISON_PANELS: tuple[tuple[str, str | None, int], ...] = (
 
 def comparison() -> None:
     """Changes caught, then noise tolerated per kind, per method, read from benchmark/results.md."""
+
     summary = benchmark_summary()
     variants = benchmark_variants()
     names = list(COMPARED)
@@ -368,7 +383,7 @@ def comparison() -> None:
 TEXT_AMOUNT = Path(__file__).parent.parent / "benchmark" / "text_amount.md"
 
 TEXT_AMOUNT_SERIES: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
-    ("pixel budget, RMS or SSIM (best of the three)", ("pixel budget 65", "RMS 1.3", "SSIM 0.9998"), OTHER_ORANGE, "o"),
+    ("pixel budget, RMS or SSIM (best of the three)", ("pixel budget 19", "RMS 0.89", "SSIM 0.99993"), OTHER_ORANGE, "o"),
     ("clusterdiff default", ("clusterdiff default",), CLUSTERDIFF_BLUE, "s"),
     ("clusterdiff strip 3", ("clusterdiff strip 3",), "#00b894", "^"),
     ("clusterdiff connected, 40 px", ("clusterdiff connected, 40 px, 4 neighbours",), "#f2a600", "D"),
@@ -379,6 +394,7 @@ TEXT_AMOUNT_SERIES: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
 
 def text_amount_tables() -> dict[str, dict[int, dict[str, int]]]:
     """Per jitter section of benchmark/text_amount.md: labels -> method -> images that matched."""
+
     tables: dict[str, dict[int, dict[str, int]]] = {}
     section = ""
     header: list[str] = []
@@ -396,6 +412,7 @@ def text_amount_tables() -> dict[str, dict[int, dict[str, int]]]:
 
 def text_amount() -> None:
     """Images that matched, out of 20, as the amount of jittered text grows."""
+
     tables = text_amount_tables()
     fig = Figure(figsize=(10, 3.9), dpi=100)
     canvas = FigureCanvasAgg(fig)

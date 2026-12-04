@@ -14,8 +14,7 @@ The other baselines stand for the usual ways to compare images:
   the whole image (how ImageMagick's ``AE`` metric with ``-fuzz`` or Resemble.js decide).
 * **RMS**: the root mean square of the channel differences, the score behind pytest-mpl's
   tolerance (see :mod:`benchmark.baselines`).
-* **SSIM**: structural similarity with scikit-image's defaults (jest-image-snapshot offers SSIM).
-"""
+* **SSIM**: structural similarity with scikit-image's defaults (jest-image-snapshot offers SSIM)."""
 
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
@@ -26,6 +25,7 @@ from PIL import Image
 from pixelmatch.contrib.PIL import pixelmatch
 
 from benchmark.baselines import rms, ssim
+from benchmark import difficulty
 from benchmark.categories import ALL_GROUPS, GROUP, Group, verdict
 from benchmark.charts import NOISE, REGRESSIONS, Kind, applies, base_chart, render
 from benchmark.wafers import WAFER_REGRESSIONS, WaferKind, base_wafer, render_wafer, wafer_applies
@@ -44,10 +44,14 @@ CLUSTERDIFF_SETTINGS: dict[str, Options] = {
     "clusterdiff strip 1, shift 1": Options(strip_width=1, shift_tolerance=1),
     "clusterdiff strip 2, shift 1": Options(strip_width=2, shift_tolerance=1),
     "clusterdiff strip 3, shift 1": Options(strip_width=3, shift_tolerance=1),
+    "clusterdiff group 10 px, 4 neighbours": Options(cluster_rule="connected", min_group_pixels=10, group_diagonals=False),
     "clusterdiff group 20 px, shift 1": Options(cluster_rule="connected", min_group_pixels=20, shift_tolerance=1),
     "clusterdiff group 40 px, shift 1": Options(cluster_rule="connected", min_group_pixels=40, shift_tolerance=1),
     "clusterdiff group 20 px, 4 neighbours, shift 1": Options(
         cluster_rule="connected", min_group_pixels=20, group_diagonals=False, shift_tolerance=1
+    ),
+    "clusterdiff group 30 px, 4 neighbours, shift 1": Options(
+        cluster_rule="connected", min_group_pixels=30, group_diagonals=False, shift_tolerance=1
     ),
     "clusterdiff group 40 px, 4 neighbours, shift 1": Options(
         cluster_rule="connected", min_group_pixels=40, group_diagonals=False, shift_tolerance=1
@@ -81,15 +85,16 @@ class Baseline:
 BASELINES: dict[str, Baseline] = {
     **{f"pixelmatch maxDiffPixels={b}": Baseline("pixelmatch", b) for b in PIXEL_BUDGETS},
     "pixel budget 0": Baseline("pixel budget", 0),
-    "pixel budget 65": Baseline("pixel budget", 65),
-    "RMS 1.3": Baseline("rms", 1.3),
+    "pixel budget 19": Baseline("pixel budget", 19),
+    "RMS 0.89": Baseline("rms", 0.89),
     "RMS 2 (pytest-mpl default)": Baseline("rms", 2),
-    "SSIM 0.9998": Baseline("ssim", 0.9998, higher_is_closer=True),
+    "SSIM 0.99993": Baseline("ssim", 0.99993, higher_is_closer=True),
     "SSIM 0.999": Baseline("ssim", 0.999, higher_is_closer=True),
 }
-"""Thresholds are the loosest that still catch every change (65 px, RMS 1.3, SSIM 0.9998),
-found from these results, plus a looser one to show what it costs. That choice favours the
-baselines: clusterdiff's settings were not tuned on these pairs."""
+"""Thresholds are the loosest that still catch every change of the verdict (19 px, RMS 0.89,
+SSIM 0.99993: the closest change is one digit in 7 pt text), found from these results, plus a
+looser one to show what it costs. That choice favours the baselines: clusterdiff's settings
+were not tuned on these pairs."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +127,7 @@ def all_pairs() -> list[Pair]:
 
 def images(pair: Pair) -> tuple[RGBImage, RGBImage]:
     """The reference image and the current image of ``pair``."""
+
     noise = replace(NOISE[pair.variant], jitter_seed=pair.seed) if pair.category == "noise" else None
     match pair.kind:
         case "bars" | "lines":
@@ -154,6 +160,7 @@ def method_names() -> list[str]:
 
 def passes(outcome: Outcome, method: str) -> bool:
     """Whether ``method`` says the two images match."""
+
     if method in outcome.clusterdiff_matches:
         return outcome.clusterdiff_matches[method]
     baseline = BASELINES[method]
@@ -166,6 +173,7 @@ def is_correct(outcome: Outcome, method: str) -> bool:
 
 def group_counts(outcomes: list[Outcome], method: str) -> tuple[dict[Group, int], dict[Group, int]]:
     """Correct answers and totals per group, for one method."""
+
     correct: dict[Group, int] = {g: 0 for g in ALL_GROUPS}
     total: dict[Group, int] = {g: 0 for g in ALL_GROUPS}
     for o in outcomes:
@@ -221,7 +229,18 @@ def main() -> None:
     text = report(outcomes)
     print(text)
     (Path(__file__).parent / "results.md").write_text(text)
+    (Path(__file__).parent / "difficulty.md").write_text(difficulty_report(outcomes))
 
+
+def difficulty_report(outcomes: list[Outcome]) -> str:
+    def rated(category: Category) -> list[difficulty.Rated]:
+        return [
+            (o.pair.variant, o.pair.kind, [not is_correct(o, m) for m in difficulty.PANEL])
+            for o in outcomes
+            if o.pair.category == category and GROUP[o.pair.variant] != "whole-image shift"
+        ]
+
+    return difficulty.report(rated("regression"), rated("noise"))
 
 
 if __name__ == "__main__":

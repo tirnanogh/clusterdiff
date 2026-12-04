@@ -5,8 +5,7 @@ A wafer map draws every die of a wafer as a small rectangle, coloured either by 
 a gradient colour scale. Dies are drawn with thin borders, so anti-aliasing lives on the edges.
 
 * Noise variants reuse the chart renderings (hinting, pixel snapping, sub-pixel and 1 px shifts).
-* Regressions change one die: a different bin, or a parameter value moved along the gradient.
-"""
+* Regressions change one die: a different bin, or a parameter value moved along the gradient."""
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -28,6 +27,7 @@ type WaferKind = Literal["wafer bins", "wafer bins, small dies", "wafer gradient
 
 BIN_COLOURS = ("#2ca02c", "#d62728", "#1f77b4", "#ff7f0e", "#9467bd", "#8c564b")
 """Bin 1 (pass) is green, bins 2-6 are failure classes."""
+
 GRADIENT = "viridis"
 
 DIES_ACROSS: dict[WaferKind, int] = {"wafer bins": 24, "wafer bins, small dies": 90, "wafer gradient": 24}
@@ -42,6 +42,7 @@ class Wafer:
     kind: WaferKind
     dies: tuple[tuple[int, int], ...]
     """(column, row) of every die on the wafer."""
+
     values: tuple[float, ...]
     """Bin number (1-6) for bin maps, parameter value in [0, 1] for gradient maps."""
 
@@ -74,6 +75,7 @@ PLAIN = Rendering()
 
 def render_wafer(wafer: Wafer, rendering: Rendering = PLAIN) -> RGBImage:
     """Draw ``wafer`` and return it as an RGB array of HEIGHT_PX x WIDTH_PX."""
+
     rc: dict[RcKeyType, object] = {"text.hinting": rendering.hinting, "path.snap": rendering.pixel_snapping}
     n = DIES_ACROSS[wafer.kind]
     with mpl.rc_context(rc):
@@ -121,6 +123,7 @@ def render_wafer(wafer: Wafer, rendering: Rendering = PLAIN) -> RGBImage:
 
 def _middle_die(wafer: Wafer) -> int:
     """Index of the die closest to the wafer centre, so the change is never at the wafer edge."""
+
     centre = (DIES_ACROSS[wafer.kind] - 1) / 2
     distances = [abs(c - centre) + abs(r - centre) for c, r in wafer.dies]
     return distances.index(min(distances))

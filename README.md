@@ -39,7 +39,7 @@ the noise was scattered and the real changes were solid, and the cluster rule ca
 The strip was 2 px wide, and on the noisiest charts (trends, wafer flows, box plots) I widened
 it to 3, chart by chart.
 It then ran for years on thousands of statistical charts, about 20 chart types (wafer maps,
-histograms, Paretos, trends, distributions) and close to 90 variants built on them.
+histograms, Paretos, trends, distributions) and their variants.
 
 The image comparison was one layer of those tests. Titles and legends were checked as text, and
 values through the tooltips. On wafer maps, a die moved a little between runs, so a binary
@@ -71,7 +71,7 @@ window.
 
 clusterdiff is for generated images: images drawn by code, with flat colours, sharp edges,
 text and thin lines, and not too busy. On those, a real change stands out as a solid block and
-rendering noise does not. I built it for statistical charts, about 20 types and close to 90
+rendering noise does not. I built it for statistical charts, about 20 types and their
 variants. Wafer maps were the clearest case, each die a cell coloured by its bin or by a
 parameter value.
 

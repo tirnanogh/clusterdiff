@@ -16,6 +16,7 @@ from clusterdiff.compare import (
     compare,
     solid_windows,
 )
+from clusterdiff.highlight import AMBER, RED, highlight
 
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
@@ -302,36 +303,102 @@ def test_min_group_pixels_below_one_is_rejected() -> None:
 
 
 
-# --- grey tolerance ----------------------------------------------------------------------------
+# --- text noise --------------------------------------------------------------------------------
+
+TEXT_NOISE = Options(text_noise=True)
+GREY = (150, 150, 150)
+DARK_GREY = (70, 70, 70)
 
 
-def test_grey_change_within_grey_tolerance_matches() -> None:
-    """Text anti-aliasing redrawn darker: grey to grey, tolerated by grey_tolerance."""
-    reference = with_block(blank(), 8, 8, 10, 10, color=(150, 150, 150))
-    current = with_block(blank(), 8, 8, 10, 10, color=(70, 70, 70))
+def test_grey_text_redrawn_differently_matches_with_text_noise() -> None:
+    """Anti-aliased text redrawn darker: grey to grey, forgiven as text noise."""
+    reference = with_block(blank(), 8, 8, 10, 10, color=GREY)
+    current = with_block(blank(), 8, 8, 10, 10, color=DARK_GREY)
     assert not compare(reference, current).matches
-    assert compare(reference, current, Options(grey_tolerance=100)).matches
+    assert compare(reference, current, TEXT_NOISE).matches
 
 
-def test_coloured_change_of_the_same_size_still_fails_with_grey_tolerance() -> None:
+def test_coloured_change_of_the_same_size_still_fails_with_text_noise() -> None:
     reference = with_block(blank(), 8, 8, 10, 10, color=(150, 150, 220))
     current = with_block(blank(), 8, 8, 10, 10, color=(70, 70, 140))
-    assert not compare(reference, current, Options(grey_tolerance=100)).matches
+    assert not compare(reference, current, TEXT_NOISE).matches
 
 
-def test_grey_to_colour_change_uses_the_colour_tolerance() -> None:
-    reference = with_block(blank(), 8, 8, 10, 10, color=(150, 150, 150))
+def test_grey_to_colour_change_still_fails_with_text_noise() -> None:
+    reference = with_block(blank(), 8, 8, 10, 10, color=GREY)
     current = with_block(blank(), 8, 8, 10, 10, color=(150, 150, 220))
-    assert not compare(reference, current, Options(grey_tolerance=100)).matches
+    assert not compare(reference, current, TEXT_NOISE).matches
 
 
-def test_grey_tolerance_also_hides_a_removed_light_grid_line() -> None:
-    """The caveat, documented as a test: light grid lines are grey too."""
-    reference = with_block(blank(), 10, 0, 1, 32, color=(217, 217, 217))
-    assert not compare(reference, blank()).matches
-    assert compare(reference, blank(), Options(grey_tolerance=40)).matches
+def test_removed_light_grid_line_still_fails_with_text_noise() -> None:
+    """A line is longer than any glyph: the line guard keeps it."""
+    grid_line = with_block(blank(), 10, 0, 1, 32, color=(217, 217, 217))
+    assert not compare(grid_line, blank(), TEXT_NOISE).matches
+    assert not compare(blank(), grid_line, TEXT_NOISE).matches
 
 
-def test_grey_tolerance_out_of_range_is_rejected() -> None:
-    with pytest.raises(ValueError, match="grey_tolerance"):
-        Options(grey_tolerance=300)
+def test_grey_line_shorter_than_line_guard_is_taken_as_text() -> None:
+    short_line = with_block(blank(), 10, 0, 1, 12, color=(217, 217, 217))
+    assert compare(short_line, blank(), TEXT_NOISE).matches
+    assert not compare(short_line, blank(), replace(TEXT_NOISE, line_guard=8)).matches
+
+
+def test_text_noise_also_forgives_changed_text() -> None:
+    """The caveat, documented as a test: a "4" turned into an "8" is forgiven too."""
+    four = glyph([".#.#.", ".#.#.", ".###.", "...#.", "...#."])
+    eight = glyph([".###.", ".#.#.", ".###.", ".#.#.", ".###."])
+    assert not compare(four, eight).matches
+    assert compare(four, eight, TEXT_NOISE).matches
+
+
+def test_line_guard_below_one_is_rejected() -> None:
+    with pytest.raises(ValueError, match="line_guard"):
+        Options(line_guard=0)
+
+
+# --- what the result explains ------------------------------------------------------------------
+
+
+def test_every_differing_pixel_is_in_exactly_one_result_mask() -> None:
+    reference = with_block(blank(), 10, 0, 1, 32, color=(110, 110, 110))
+    current = with_block(blank(), 11, 0, 1, 32, color=(110, 110, 110))
+    current = with_block(current, 20, 20, 6, 6)
+    current[2::2, 2:12:2] = (90, 90, 90)
+    result = compare(reference, current, Options(shift_tolerance=1))
+    masks = [result.cluster_mask, result.shifted_mask, result.text_noise_mask, result.tolerated_mask]
+    assert (np.stack(masks).sum(axis=0) == result.diff_mask).all()
+    assert result.cluster_mask.any() and result.shifted_mask.any() and result.tolerated_mask.any()
+
+
+def test_shifted_mask_shows_the_line_forgiven_as_moved() -> None:
+    reference = with_block(blank(), 10, 0, 1, 32, color=(110, 110, 110))
+    current = with_block(blank(), 11, 0, 1, 32, color=(110, 110, 110))
+    assert not compare(reference, current).shifted_mask.any()
+    result = compare(reference, current, Options(shift_tolerance=1))
+    assert (result.shifted_mask == result.diff_mask).all()
+    assert not result.cluster_mask.any()
+
+
+def test_text_noise_mask_shows_the_grey_pixels_forgiven() -> None:
+    reference = with_block(blank(), 8, 8, 10, 10, color=GREY)
+    current = with_block(blank(), 8, 8, 10, 10, color=DARK_GREY)
+    result = compare(reference, current, TEXT_NOISE)
+    assert (result.text_noise_mask == result.diff_mask).all()
+    assert result.diff_pixels == 100
+
+
+def test_scattered_noise_is_all_tolerated() -> None:
+    current = blank()
+    current[::2, ::2] = BLACK
+    result = compare(blank(), current)
+    assert (result.tolerated_mask == result.diff_mask).all()
+
+
+def test_highlight_colours_each_pixel_by_the_decision() -> None:
+    current = with_block(blank(), 20, 20, 6, 6)  # a solid block: a cluster
+    current[2, 2] = BLACK  # a lone pixel: tolerated
+    result = compare(blank(), current)
+    image = highlight(current, result)
+    assert tuple(image[22, 22]) == RED
+    assert tuple(image[2, 2]) == AMBER
+    assert tuple(image[10, 10]) == (255, 255, 255)  # unchanged white stays white

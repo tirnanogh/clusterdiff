@@ -75,15 +75,20 @@ class Options:
     color_tolerance: int = 25
     """A pixel differs if any RGB channel differs by more than this (0-255)."""
 
-    grey_tolerance: int | None = None
-    """Tolerance used instead of ``color_tolerance`` when both pixels are neutral grey (0-255).
+    text_noise: bool = False
+    """Ignore text noise: forgive every grey-to-grey change, except on straight lines.
 
-    Meant for text noise: dark text on a light background is anti-aliased in greys, and a
-    different font engine changes those greys a lot. ``None`` (the default) treats grey like
-    any colour. Caveat: grey text that really changed, axes and light grid lines are grey too,
-    so a high value also hides their changes; when the text areas are known, an ignore mask
-    is more precise. See ``GREY_SPREAD`` for what counts as grey.
+    For charts whose text anti-aliasing changes between runs (a client-side renderer, another
+    font engine) and cannot be pinned. Text is drawn in greys (black and white included), so a
+    differing pixel that is neutral grey in both images is forgiven, unless it lies on a
+    straight run of at least ``line_guard`` differing pixels: no glyph is that long, so a
+    removed grid line or axis is still caught. See ``GREY_SPREAD`` for what counts as grey.
+    Caveat: changed text is forgiven too, and so is any other grey element that changes
+    without forming a line. Mask the text that must be checked.
     """
+
+    line_guard: int = 16
+    """With ``text_noise``: length of a straight run of differences that is a line, not text."""
 
     size_tolerance: int = 2
     """Images whose width or height differ by more than this many pixels never match."""
@@ -124,13 +129,11 @@ class Options:
     def __post_init__(self) -> None:
         if not 0 <= self.color_tolerance <= 255:
             raise ValueError(f"color_tolerance must be in 0..255, got {self.color_tolerance}")
-        if self.grey_tolerance is not None and not 0 <= self.grey_tolerance <= 255:
-            raise ValueError(f"grey_tolerance must be in 0..255, got {self.grey_tolerance}")
         if self.size_tolerance < 0:
             raise ValueError(f"size_tolerance must be >= 0, got {self.size_tolerance}")
         if self.shift_tolerance < 0:
             raise ValueError(f"shift_tolerance must be >= 0, got {self.shift_tolerance}")
-        for name in ("square", "strip_length", "strip_width", "min_group_pixels"):
+        for name in ("square", "strip_length", "strip_width", "min_group_pixels", "line_guard"):
             if getattr(self, name) < 1:
                 raise ValueError(f"{name} must be >= 1, got {getattr(self, name)}")
 
@@ -146,10 +149,23 @@ class Result:
     """True if the sizes differ by more than ``Options.size_tolerance``."""
 
     diff_mask: BoolMask
-    """Pixels that differ, over the area both images share (minus ``ignore``)."""
+    """Pixels that differ by more than ``color_tolerance``, over the area both images share
+    (minus ``ignore``). Every pixel of it is in exactly one of the masks below."""
 
     cluster_mask: BoolMask
     """Pixels of the clusters (solid windows or big groups) that made the images fail."""
+
+    text_noise_mask: BoolMask
+    """Differing pixels forgiven as text noise (``Options.text_noise``)."""
+
+    shifted_mask: BoolMask
+    """Differing pixels of clusters forgiven because their content only moved
+    (``Options.shift_tolerance``)."""
+
+    @property
+    def tolerated_mask(self) -> BoolMask:
+        """Differing pixels that never formed a cluster: scattered noise."""
+        return self.diff_mask & ~self.cluster_mask & ~self.text_noise_mask & ~self.shifted_mask
 
     @property
     def diff_pixels(self) -> int:
@@ -184,31 +200,45 @@ def compare(
 
     reference = reference[:height, :width]
     current = current[:height, :width]
-    diff = diff_mask(reference, current, opts.color_tolerance, opts.grey_tolerance)
+    diff = diff_mask(reference, current, opts.color_tolerance)
     if ignore is not None:
         if ignore.shape[:2] != reference_shape:
             raise ValueError(f"ignore mask shape {ignore.shape[:2]} != reference shape {reference_shape}")
         diff &= ~ignore[:height, :width]
 
+    text = text_noise(reference, current, diff, opts.line_guard) if opts.text_noise else np.zeros_like(diff)
+    candidates = diff & ~text
+
+    shifted = np.zeros_like(diff)
+
     def moved(top: int, left: int, win_h: int, win_w: int) -> bool:
-        return window_moved(reference, current, (top, left, win_h, win_w), opts.color_tolerance, opts.shift_tolerance)
+        """``window_moved``, also recording the forgiven window for ``Result.shifted_mask``."""
+        box = (top, left, win_h, win_w)
+        if not window_moved(reference, current, box, opts.color_tolerance, opts.shift_tolerance):
+            return False
+        shifted[top : top + win_h, left : left + win_w] = True
+        return True
 
     forgive = moved if opts.shift_tolerance > 0 else None
     windows = _windows(opts)
     if opts.cluster_rule == "connected":
-        clusters = clusters_connected(diff, opts.min_group_pixels, forgive, diagonals=opts.group_diagonals)
+        clusters = clusters_connected(candidates, opts.min_group_pixels, forgive, diagonals=opts.group_diagonals)
     elif forgive is not None:
-        clusters = clusters_scan(diff, windows, forgive)
+        clusters = clusters_scan(candidates, windows, forgive)
     elif opts.method == "vectorized":
-        clusters = clusters_vectorized(diff, windows)
+        clusters = clusters_vectorized(candidates, windows)
     else:
-        clusters = clusters_scan(diff, windows)
+        clusters = clusters_scan(candidates, windows)
 
     return Result(
         matches=not size_mismatch and not clusters.any(),
         size_mismatch=size_mismatch,
         diff_mask=diff,
         cluster_mask=clusters,
+        text_noise_mask=text,
+        # A forgiven window (or a group's bounding box) can cover unchanged pixels, and overlap
+        # a cluster that failed: keep only differing pixels that are not in a cluster.
+        shifted_mask=shifted & candidates & ~clusters,
     )
 
 
@@ -216,25 +246,31 @@ GREY_SPREAD = 16
 """A pixel is neutral grey when its R, G and B values are within this of each other."""
 
 
-def diff_mask(a: RGBImage, b: RGBImage, color_tolerance: int, grey_tolerance: int | None = None) -> BoolMask:
-    """Pixels where any channel differs by more than the tolerance.
-
-    The tolerance is ``grey_tolerance`` where both pixels are neutral grey (if given), and
-    ``color_tolerance`` everywhere else.
-    """
+def diff_mask(a: RGBImage, b: RGBImage, color_tolerance: int) -> BoolMask:
+    """Pixels where any channel differs by more than ``color_tolerance``."""
     # int16 so that the subtraction cannot wrap around like uint8 would.
-    a16, b16 = a.astype(np.int16), b.astype(np.int16)
-    delta = np.abs(a16 - b16).max(axis=2)
-    if grey_tolerance is None:
-        return delta > color_tolerance
-    both_grey = is_grey(a16) & is_grey(b16)
-    tolerance = np.where(both_grey, grey_tolerance, color_tolerance)
-    return delta > tolerance
+    delta = np.abs(a.astype(np.int16) - b.astype(np.int16)).max(axis=2)
+    return delta > color_tolerance
 
 
 def is_grey(image: NDArray[np.int16]) -> BoolMask:
     """Pixels whose R, G and B are within ``GREY_SPREAD`` of each other (white and black included)."""
     return (image.max(axis=2) - image.min(axis=2)) <= GREY_SPREAD
+
+
+def text_noise(a: RGBImage, b: RGBImage, diff: BoolMask, line_guard: int) -> BoolMask:
+    """Differing pixels taken as text noise (see ``Options.text_noise``).
+
+    Grey in both images, and not on a horizontal or vertical run of ``line_guard`` differing
+    pixels: such a run is a line (grid, axis, border), never a glyph.
+    """
+    both_grey = is_grey(a.astype(np.int16)) & is_grey(b.astype(np.int16))
+    return diff & both_grey & ~straight_lines(diff, line_guard)
+
+
+def straight_lines(diff: BoolMask, length: int) -> BoolMask:
+    """Pixels on a horizontal or vertical run of at least ``length`` differing pixels."""
+    return solid_windows(diff, 1, length) | solid_windows(diff, length, 1)
 
 
 def window_moved(

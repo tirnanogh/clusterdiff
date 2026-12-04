@@ -20,7 +20,7 @@ match if a connected group of at least ``min_group_pixels`` differing pixels exi
 strip fits in, such as a small marker removed from a line. Anti-aliasing noise along an edge
 forms long connected lines, though, so this rule needs ``shift_tolerance`` to pass any noise.
 
-Two interchangeable methods find those windows (``Options.method``); they always give the
+Two interchangeable methods find those windows (``Options.method``). They always give the
 same result:
 
 ``"scan"`` (default): :func:`clusters_scan`
@@ -67,7 +67,7 @@ type Window = tuple[int, int]
 class Options:
     """How tolerant the comparison is.
 
-    The defaults catch every change above ``color_tolerance``, including 1-pixel lines; every
+    The defaults catch every change above ``color_tolerance``, including 1-pixel lines. Every
     extra tolerance (``shift_tolerance``, a wider strip...) is opt-in. See "Choosing the
     options" in the README.
     """
@@ -101,7 +101,7 @@ class Options:
 
     strip_width: int = 1
     """Thickness of that strip. 1 (the default) catches changes 1 pixel thick, such as a removed
-    grid line; 2 or more tolerates thin noise but misses those changes."""
+    grid line. 2 or more tolerates thin noise but misses those changes."""
 
     cluster_rule: ClusterRule = "windows"
     """``"windows"``: a solid square or strip fails. ``"connected"``: a connected group of at
@@ -113,7 +113,7 @@ class Options:
     group_diagonals: bool = True
     """Whether diagonal neighbours touch (8 neighbours) or only up/down/left/right (4).
 
-    With diagonals, a checkerboard of scattered differences is one big group; without, it is
+    With diagonals, a checkerboard of scattered differences is one big group. Without, it is
     single pixels, but an anti-aliased diagonal line may also break into small pieces.
     """
 
@@ -124,7 +124,7 @@ class Options:
     """
 
     method: Method = "scan"
-    """Search method. Same results; only the speed differs (see the module docstring)."""
+    """Search method. Same results, only the speed differs (see the module docstring)."""
 
     def __post_init__(self) -> None:
         if not 0 <= self.color_tolerance <= 255:
@@ -282,10 +282,10 @@ def window_moved(
     (dy, dx) of at most ``shift`` pixels, the reference window matches the current image moved
     by (dy, dx), and the current window matches the reference moved back by (dy, dx).
 
-    * a line moved by 1 px: both match at that offset, so it is forgiven;
-    * a line removed: the reference line has no match at any offset in the current image;
-    * a line added: the current line has no match at any offset in the reference;
-    * a "4" changed into an "8": no single offset turns one into the other.
+    * A line moved by 1 px: both match at that offset, so it is forgiven.
+    * A line removed: the reference line has no match at any offset in the current image.
+    * A line added: the current line has no match at any offset in the reference.
+    * A "4" changed into an "8": no single offset turns one into the other.
     """
     top, left, win_h, win_w = box
     height, width = reference.shape[:2]
@@ -371,7 +371,7 @@ def connected_groups(mask: BoolMask, diagonals: bool = True) -> list[list[tuple[
     """Groups of True pixels that touch, as (y, x) lists.
 
     A flood fill: start from a pixel not yet seen, then keep adding its touching neighbours.
-    With ``diagonals`` (8 neighbours) a checkerboard of differences is one single group;
+    With ``diagonals`` (8 neighbours) a checkerboard of differences is one single group,
     without (4 neighbours) it is single pixels.
     """
     neighbours = NEIGHBOURS_8 if diagonals else NEIGHBOURS_4

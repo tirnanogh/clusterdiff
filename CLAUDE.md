@@ -9,7 +9,7 @@ Core logic: `src/clusterdiff/compare.py`.
 - Python is managed by **uv**: always `uv run <cmd>`, never bare `python`/`pip`.
   Add dependencies with `uv add` (or `uv add --group dev`), never by hand. `uv.lock` is local only (not committed).
 - Work happens on the developer's own machine with the project `.venv`.
-  `.devcontainer/` is an optional extra; don't assume you are inside it.
+  `.devcontainer/` is an optional extra. Don't assume you are inside it.
 
 ## Before calling a change done
 
@@ -27,7 +27,7 @@ All three must be clean.
   Fix the types instead. Image arrays are `RGBImage` / `BoolMask` from `compare.py`.
 - **No auto-formatter** (no `ruff format`, no Black): Python's indentation is already syntax,
   and hand alignment (e.g. of `=` in a block of assignments) is intentional. Keep the existing
-  layout; don't reflow or "tidy" code that isn't part of the change.
+  layout. Don't reflow or "tidy" code that isn't part of the change.
 - **ruff** is used as a linter only: no `# noqa`. If a rule is wrong for this project, discuss removing it from `pyproject.toml`.
 - Runtime dependencies stay minimal: NumPy and Pillow only.
 - Algorithm tests use small synthetic arrays built inside the test, so each test reads as a spec.

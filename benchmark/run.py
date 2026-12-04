@@ -142,7 +142,7 @@ def report(outcomes: list[Outcome]) -> str:
         "",
         "## Summary",
         "",
-        "Regressions (caught, want all): **core** and a removed **thin line** must always be caught; "
+        "Regressions (caught, want all): **core** and a removed **thin line** must always be caught, and "
         "a **text change** too, except by a setting that tolerates text noise. "
         "A **small die** or a **gradient step** on a wafer map depends on the image type: it shows which `square` or `color_tolerance` that type needs, "
         "and is left out of the verdict. Noise (passed): **anti-aliasing** matters most, "

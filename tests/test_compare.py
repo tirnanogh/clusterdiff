@@ -65,7 +65,7 @@ def test_scattered_noise_matches_even_with_many_differing_pixels() -> None:
 def test_one_pixel_edge_shift_fails_by_default_but_matches_when_tolerated() -> None:
     """An edge moved by one pixel leaves thin lines of differences.
 
-    The default catches every change, so it fails; tolerating it is an explicit choice.
+    The default catches every change, so it fails. Tolerating it is an explicit choice.
     """
     reference = with_block(blank(), 8, 8, 16, 10)
     current = with_block(blank(), 8, 9, 16, 10)

@@ -3,7 +3,7 @@
 **Image comparison for visual regression testing of generated images (charts, diagrams, rendered
 UIs): it ignores anti-aliasing noise but catches real changes.**
 
-> Status: early development. The outline below is the plan; sections fill in as the code lands.
+> Status: early development. The outline below is the plan, and sections fill in as the code lands.
 
 ## The problem
 
@@ -18,9 +18,9 @@ UIs): it ignores anti-aliasing noise but catches real changes.**
 ## How it started
 
 <!-- In my voice. A previous job: porting UI tests from TestComplete to Selenium. TestComplete had
-     an image compare API (mask, tolerance, pixel budget); Selenium had nothing equivalent.
+     an image compare API (mask, tolerance, pixel budget). Selenium had nothing equivalent.
      After a week trying existing tools (ImageMagick, built for photos), I wrote my own in a
-     couple of hours: first a pixel budget, which failed on noise or let changes through; then,
+     couple of hours: first a pixel budget, which failed on noise or let changes through. Then,
      by testing, the cluster rule. It ran for years on thousands of statistical charts: wafer
      maps and about 20 other chart types, each with its own options.
      This repo: recreate with Claude Code something I built long ago and liked, and show the
@@ -34,7 +34,7 @@ UIs): it ignores anti-aliasing noise but catches real changes.**
      N×N square or a thin strip, so noise passes and small real changes still fail.
      Diagram + before/after images.
      Link to theory: this is morphological erosion of the difference mask with three structuring
-     elements (the square and the two strips); the images differ if anything survives. The
+     elements (the square and the two strips). The images differ if anything survives. The
      cluster mask, the union of all full windows, is the morphological opening. The original
      was arrived at from the problem itself, as a single scan with early exit. -->
 
@@ -45,16 +45,16 @@ UIs): it ignores anti-aliasing noise but catches real changes.**
      The original use case: thousands of statistical charts of about 20 types, each with its own
      options. Wafer maps are the clearest example: each die drawn as a cell coloured by its bin
      or by a parameter value. A die that changes bin is a solid block of a new colour,
-     so it fails; anti-aliasing along the die borders is thin and scattered, so it passes.
+     so it fails. Anti-aliasing along the die borders is thin and scattered, so it passes.
      The benchmark measures two limits on wafer maps: a die smaller than `square` px needs a
-     lower `square`; on a gradient colour scale, a small value change stays below
+     lower `square`. On a gradient colour scale, a small value change stays below
      color_tolerance unless it is lowered (25 held well for years on bin colours).
      The same holds for any rendered, synthetic image.
      Common thread: images with nothing inside to target, compared across runs or machines whose
      rendering noise varies.
      - Canvas-based charts in web apps (Chart.js, ECharts, Plotly in WebGL mode): a <canvas> has
        no DOM inside.
-     - Server-side or library plots: matplotlib / seaborn figures, reports rendered to PNG; a
+     - Server-side or library plots: matplotlib / seaborn figures, reports rendered to PNG, a
        plotting library's own tests.
      - Cross-machine screenshot tests: the same page on a dev laptop and in CI differs in font
        hinting and anti-aliasing. clusterdiff compares screenshots taken by any tool.
@@ -68,7 +68,7 @@ UIs): it ignores anti-aliasing noise but catches real changes.**
      - The parts can be checked as elements: DOM or text assertions are more precise.
      - Every pixel must match: a zero pixel budget or a hash is simpler.
      - Rendering noise cannot be avoided and every 1-pixel line matters: the default catches
-       those lines, but then fails on blended edges too; no setting does both.
+       those lines, but then fails on blended edges too. No setting does both.
      - A colour drifts slightly but stays within color_tolerance: not seen as a difference. -->
 
 ## Benchmark
@@ -128,14 +128,14 @@ change above `color_tolerance`, even 1 pixel thick, and every extra tolerance is
 
 | Context | Options | Why |
 |---|---|---|
-| Same renderer every run, no expected noise | the defaults: `Options()` | Strictest setting: a 1 px strip catches even a missing grid line. Caught all 110 changes; tolerates none of the noise variants. |
-| Charts with thin lines that matter, rendered with small shifts | `shift_tolerance=1` | The default 1 px strip still catches a missing grid line; the shift check forgives a line that only moved by 1 px. Caught all 110 changes and tolerated the whole image moving by 1 px. |
+| Same renderer every run, no expected noise | the defaults: `Options()` | Strictest setting: a 1 px strip catches even a missing grid line. Caught all 110 changes, but tolerates none of the noise variants. |
+| Charts with thin lines that matter, rendered with small shifts | `shift_tolerance=1` | The default 1 px strip still catches a missing grid line, and the shift check forgives a line that only moved by 1 px. Caught all 110 changes and tolerated the whole image moving by 1 px. |
 | Small curved shapes: markers, dots, icons | `cluster_rule="connected", min_group_pixels=20, shift_tolerance=1` | Judges a change by its size, not its shape, so a ring or a removed marker is caught even though no straight strip fits in it. Also caught all 110 changes. |
-| Same image could shift by a pixel (a different browser, a margin or a scrollbar) | add `shift_tolerance=1` to any setting | Content that moved as a whole is forgiven; content that changed is not. |
+| Same image could shift by a pixel (a different browser, a margin or a scrollbar) | add `shift_tolerance=1` to any setting | Content that moved as a whole is forgiven, content that changed is not. |
 | Renderers that blend edges differently (pixel snapping, sub-pixel positions) | `strip_width=3, shift_tolerance=1` | Tolerates edges blended over two pixels (56 of the 80 noise variants passed), **but misses faint 1 px lines and some small markers.** Use it only where those cannot regress, or mask them. |
 | Text whose anti-aliasing changes between runs (a chart drawn client-side, another font engine) and cannot be pinned | `text_noise=True, shift_tolerance=1` | Ignores text: every grey-to-grey change is forgiven, except on a straight run of 16 px or more, so a removed grid line or axis is still caught. Tolerated all the text jitter and 34 of 50 font-engine changes, and caught every non-text regression. **Changed text is not caught**: mask the text that must be checked. |
 | Noise that looks like dithering or a checkerboard | window rule (the default), or `group_diagonals=False` | Scattered pixels never fill a window. With the connected rule, diagonal neighbours would join them into one big group. |
-| Large or very noisy images, no shift tolerance needed | `method="vectorized"` | Same result as the default scan; the cost depends on the image size, not the number of differences. |
+| Large or very noisy images, no shift tolerance needed | `method="vectorized"` | Same result as the default scan. The cost depends on the image size, not the number of differences. |
 
 Two settings deserve care in every context:
 
@@ -165,14 +165,14 @@ Prefer not to install anything? The repo also ships an optional **devcontainer**
 
 | Tool | Role | Why this one |
 |---|---|---|
-| [uv](https://docs.astral.sh/uv/) | Python versions, virtualenv, dependencies, lockfile, builds | One fast tool instead of pyenv + pip + venv + pip-tools. Dependencies are declared, readable, in `pyproject.toml`; as a library, users get versions from those ranges, so the lock file stays local and CI tests what users get. |
+| [uv](https://docs.astral.sh/uv/) | Python versions, virtualenv, dependencies, lockfile, builds | One fast tool instead of pyenv + pip + venv + pip-tools. Dependencies are declared, readable, in `pyproject.toml`. As a library, users get versions from those ranges, so the lock file stays local and CI tests what users get. |
 | [NumPy](https://numpy.org/) | Pixel arrays and colour difference | The colour check runs on every pixel at once. Cluster search has two methods: a plain pixel-by-pixel scan (default, easy to read, fast enough for typical chart sizes) and a fully vectorised summed-area-table version for large or very noisy images. |
 | [Pillow](https://python-pillow.github.io/) | Reading and writing PNGs | The standard Python imaging library. Used only for I/O. |
 | [ruff](https://docs.astral.sh/ruff/) | Linter, bug rules only | Catches the bug patterns pyright does not: bare `except`, mutable default arguments, loop variables captured in closures, `raise` without `from`. No style rules and a **no `# noqa`** policy, so a failure always means a likely bug. No auto-formatter: Python's indentation is already syntax, and hand alignment is kept on purpose. |
 | [pyright](https://microsoft.github.io/pyright/) (strict) | Static type checking | Strict mode from the first line: every function fully typed, no implicit `Any`. Image arrays are typed `NDArray[np.uint8]`. Same engine as VS Code's Pylance, so the editor and CI agree. |
 | [pytest](https://docs.pytest.org/) | Tests | Algorithm tests use tiny synthetic arrays written in the test itself, so the tests read as documentation. |
-| GitHub Actions | CI | Lint, types and tests on Python 3.12–3.14. |
-| Devcontainer (optional) | Zero-install environment | For Codespaces, remote work or a quick try. Day-to-day work happens on a normal machine with one's own tools; the toolchain is declared in `pyproject.toml` and `.python-version`, not in the container. |
+| GitHub Actions | CI | Lint, types and tests on Python 3.12 to 3.14. |
+| Devcontainer (optional) | Zero-install environment | For Codespaces, remote work or a quick try. Day-to-day work happens on a normal machine with one's own tools. The toolchain is declared in `pyproject.toml` and `.python-version`, not in the container. |
 | [Claude Code](https://docs.claude.com/en/docs/claude-code) | AI pair programmer | Project conventions for it live in [`CLAUDE.md`](CLAUDE.md). |
 
 ```sh

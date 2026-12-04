@@ -4,7 +4,7 @@
 
 ## Summary
 
-Regressions (caught, want all): **core** and a removed **thin line** must always be caught; a **text change** too, except by a setting that tolerates text noise. A **small die** or a **gradient step** on a wafer map depends on the image type: it shows which `square` or `color_tolerance` that type needs, and is left out of the verdict. Noise (passed): **anti-aliasing** matters most, **text** only for text-tolerant settings, a **whole-image shift** is a bonus.
+Regressions (caught, want all): **core** and a removed **thin line** must always be caught, and a **text change** too, except by a setting that tolerates text noise. A **small die** or a **gradient step** on a wafer map depends on the image type: it shows which `square` or `color_tolerance` that type needs, and is left out of the verdict. Noise (passed): **anti-aliasing** matters most, **text** only for text-tolerant settings, a **whole-image shift** is a bonus.
 
 | Method | Usable | core | thin line | text change | small die | gradient step | anti-aliasing | text | whole-image shift |
 |---|---|---|---|---|---|---|---|---|---|

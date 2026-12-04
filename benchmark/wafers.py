@@ -27,7 +27,7 @@ from clusterdiff.compare import RGBImage
 type WaferKind = Literal["wafer bins", "wafer bins, small dies", "wafer gradient"]
 
 BIN_COLOURS = ("#2ca02c", "#d62728", "#1f77b4", "#ff7f0e", "#9467bd", "#8c564b")
-"""Bin 1 (pass) is green; bins 2-6 are failure classes."""
+"""Bin 1 (pass) is green, bins 2-6 are failure classes."""
 GRADIENT = "viridis"
 
 DIES_ACROSS: dict[WaferKind, int] = {"wafer bins": 24, "wafer bins, small dies": 90, "wafer gradient": 24}

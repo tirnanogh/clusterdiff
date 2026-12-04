@@ -3,9 +3,9 @@
 Plain diff images show *where* pixels differ. This one also shows the decision, on top of the
 current image dimmed:
 
-* red: the clusters that made the comparison fail;
-* amber: differences tolerated because they never formed a cluster;
-* blue: differences forgiven by ``shift_tolerance`` or ``text_noise``;
+* red: the clusters that made the comparison fail.
+* amber: differences tolerated because they never formed a cluster.
+* blue: differences forgiven by ``shift_tolerance`` or ``text_noise``.
 * dimmed: pixels that did not change (or are below ``color_tolerance``).
 """
 

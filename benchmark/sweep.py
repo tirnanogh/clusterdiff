@@ -83,7 +83,7 @@ def report(scores: list[Score]) -> str:
     lines = [
         "# Option sweep",
         "",
-        f"{len(scores)} settings; {len(usable)} are usable (see benchmark/categories.py for the rules). "
+        f"{len(scores)} settings, {len(usable)} of them usable (see benchmark/categories.py for the rules). "
         "Settings with identical results are listed together.",
         "",
         "| Usable | " + " | ".join(f"{g} ({first.total[g]})" for g in GROUPS) + " | Settings |",
@@ -91,7 +91,7 @@ def report(scores: list[Score]) -> str:
     ]
     for key in order:
         names = outcomes[key]
-        shown = "; ".join(names[:3]) + (f"; and {len(names) - 3} more" if len(names) > 3 else "")
+        shown = " / ".join(names[:3]) + (f" / and {len(names) - 3} more" if len(names) > 3 else "")
         lines.append(f"| {key[0]} | " + " | ".join(str(c) for c in key[1]) + f" | {shown} |")
     return "\n".join(lines) + "\n"
 

@@ -2,14 +2,14 @@
 
 Not every case deserves the same weight:
 
-* **core** regressions must always be caught;
-* a removed **thin line** must be caught too;
-* a **text change** must be caught, except by a setting that tolerates text noise (to such a
-  setting, changed text and redrawn text look the same);
-* **anti-aliasing** noise is what the library exists to tolerate;
-* **text** noise (another font engine) only matters for text-tolerant settings;
-* a **whole-image shift** of 1 px is a specific case: passing it is a bonus, failing it is fine;
-* a **small die** or a **gradient step** on a wafer map is a real change that depends on the image
+* **Core** regressions must always be caught.
+* A removed **thin line** must be caught too.
+* A **text change** must be caught, except by a setting that tolerates text noise (to such a
+  setting, changed text and redrawn text look the same).
+* **Anti-aliasing** noise is what the library exists to tolerate.
+* **Text** noise (another font engine) only matters for text-tolerant settings.
+* A **whole-image shift** of 1 px is a specific case: passing it is a bonus, failing it is fine.
+* A **small die** or a **gradient step** on a wafer map is a real change that depends on the image
   type, not on the noise: it shows which ``square`` or ``color_tolerance`` that type needs. It is
   reported, but left out of the verdict, as such images get their own setting.
 """

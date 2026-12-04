@@ -61,7 +61,7 @@ def figure(
     """Reference, current, then one 'seen' panel per setting, in one row.
 
     ``change`` says what the pair is, so each panel can say whether the answer was right.
-    The comparison always runs on the whole images; ``box`` only crops what is shown, so a
+    The comparison always runs on the whole images. ``box`` only crops what is shown, so a
     long line keeps its full length even when the figure shows a piece of it.
     """
     def shown(image: RGBImage) -> RGBImage:
@@ -196,7 +196,7 @@ def small_die() -> None:
 
 
 def shift_tolerance() -> None:
-    """A line moved by 1 px is forgiven; a 4 turned into an 8 is not."""
+    """A line moved by 1 px is forgiven, a 4 turned into an 8 is not."""
     reference = block(blank(), 11, 0, 1, 24, (110, 110, 110))
     current = block(blank(), 12, 0, 1, 24, (110, 110, 110))
     shift = {"shift_tolerance=0 (default)": Options(), "shift_tolerance=1": Options(shift_tolerance=1)}

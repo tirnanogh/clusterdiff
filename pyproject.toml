@@ -47,7 +47,7 @@ build-backend = "hatchling.build"
 # --- ruff: linter only, bug rules only ----------------------------------------
 # Rule: no `# noqa` in the code. If a rule needs silencing, remove it here.
 [tool.ruff]
-line-length = 120  # not enforced (no E501, no formatter); only used when an editor sorts imports
+line-length = 120  # not enforced (no E501, no formatter), only used when an editor sorts imports
 src = ["src", "tests", "benchmark", "docs"]
 
 [tool.ruff.lint]

@@ -343,9 +343,20 @@ assert matches(reference, current, MARKERS)
 
 <!-- Draft from our sessions. Rewrite in my own words, and add or drop decisions. -->
 
-The rule itself is mine, from the first version: a colour check per channel, then a square and
-two strips that the differences must fill. Claude Code wrote most of this version's code, the
-benchmark and the figures. These are the choices that shaped it.
+The base of the tool is my algorithm. I wrote it in a couple of hours, and it then ran for years
+on thousands of charts: a colour check per channel, then each differing pixel checked as the
+corner of a square and two strips, stopping at the first one that is full. The default scan in
+this version is still that algorithm.
+
+For this version, I worked the way I lead a team. The newer options started as my ideas:
+forgiving a cluster that only moved, judging a change by its number of pixels instead of its
+shape, a choice about diagonal neighbours, and a text option that keeps lines. Claude Code turned
+them into algorithms, wrote most of the code, built the benchmark and drew the figures, and
+proposed ideas of its own, like the vectorized search.
+
+My part was the loop around that work. I analysed each result myself, or challenged Claude's
+reading of it. I refined the tests when they missed a real case, drew the conclusions, and
+proposed the next solution. These are the choices that came out of it.
 
 - **The simple colour check stayed.** Claude described pixelmatch's perceptual distance. I
   asked which was better, and the benchmark answered: the plain check catches a removed grid
@@ -366,8 +377,11 @@ benchmark and the figures. These are the choices that shaped it.
   because none of the other tools tries to handle it. It has its own paragraph.
 - **Fail fast, explain later.** As in my original, `matches` stops at the first cluster. The diff
   image is a separate step.
-- **Only figures I can back.** Every number in this README was measured or counted, and claims
-  I could not back were cut.
+- **Tests built from real failures.** The first benchmark had generic charts. I added what broke
+  in production: wafer maps, and text that lands elsewhere at each page load.
+- **Results challenged, not trusted.** When the comparison table credited the shift check for
+  noise it did not change, I questioned it, and it was measured again and fixed. Every number in
+  this README was measured or counted, and claims I could not back were cut.
 
 ## Development
 

@@ -6,8 +6,7 @@ current image dimmed:
 * red: the clusters that made the comparison fail.
 * amber: differences tolerated because they never formed a cluster.
 * blue: differences forgiven by ``shift_tolerance`` or ``text_noise``.
-* dimmed: pixels that did not change (or are below ``color_tolerance``).
-"""
+* dimmed: pixels that did not change (or are below ``color_tolerance``)."""
 
 import numpy as np
 
@@ -24,8 +23,8 @@ DIM = 0.2
 def highlight(current: RGBImage, result: Result) -> RGBImage:
     """Colour ``current`` by what ``result`` decided for each pixel (see the module docstring).
 
-    The image covers the area both compared images share, like the masks of ``result``.
-    """
+    The image covers the area both compared images share, like the masks of ``result``."""
+
     height, width = result.diff_mask.shape
     grey = current[:height, :width].astype(np.float64).mean(axis=2, keepdims=True)
     image = (255 - (255 - grey) * DIM).repeat(3, axis=2).astype(np.uint8)

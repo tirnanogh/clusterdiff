@@ -37,8 +37,7 @@ same result:
     Tests every window position of the image at once with NumPy and a summed-area table.
     Its cost depends only on the image size, about 70 ms for 1200 x 800, however many pixels
     differ. Use it for large or very noisy images (tens of thousands of differing pixels),
-    where the scan becomes slower.
-"""
+    where the scan becomes slower."""
 
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
@@ -51,8 +50,7 @@ type RGBImage = NDArray[np.uint8]
 """An image as an array of shape (height, width, 3).
 
 Standard image convention, as in Pillow and NumPy: the origin (0, 0) is the top-left pixel,
-y grows downwards, and arrays are indexed row first: ``image[y, x]``.
-"""
+y grows downwards, and arrays are indexed row first: ``image[y, x]``."""
 
 type BoolMask = NDArray[np.bool_]
 """A per-pixel flag array of shape (height, width), indexed ``mask[y, x]`` like images."""
@@ -71,10 +69,10 @@ type Window = tuple[int, int]
 class Options:
     """How tolerant the comparison is.
 
-    The defaults catch every change above ``color_tolerance``, including 1-pixel lines. Every
+    The defaults catch every change that fills a 4 x 4 square or a 1 x 8 strip, including
+    1-pixel lines. A change smaller than that (one character in small text) can pass. Every
     extra tolerance (``shift_tolerance``, a wider strip...) is opt-in. See "Choosing the
-    options" in the README.
-    """
+    options" in the README."""
 
     color_tolerance: int = 25
     """A pixel differs if any RGB channel differs by more than this (0-255)."""
@@ -88,8 +86,7 @@ class Options:
     straight run of at least ``line_guard`` differing pixels: no glyph is that long, so a
     removed grid line or axis is still caught. See ``GREY_SPREAD`` for what counts as grey.
     Caveat: changed text is forgiven too, and so is any other grey element that changes
-    without forming a line. Check the text that matters as text (DOM, OCR).
-    """
+    without forming a line. Check the text that matters as text (DOM, OCR)."""
 
     line_guard: int = 16
     """With ``text_noise``: length of a straight run of differences that is a line, not text."""
@@ -118,14 +115,12 @@ class Options:
     """Whether diagonal neighbours touch (8 neighbours) or only up/down/left/right (4).
 
     With diagonals, a checkerboard of scattered differences is one big group. Without, it is
-    single pixels, but an anti-aliased diagonal line may also break into small pieces.
-    """
+    single pixels, but an anti-aliased diagonal line may also break into small pieces."""
 
     shift_tolerance: int = 0
     """Forgive a cluster whose content only moved by up to this many pixels (0 = off).
 
-    See ``window_moved``. Each window needs its own check, so this always uses the scan method.
-    """
+    See ``window_moved``. Each window needs its own check, so this always uses the scan method."""
 
     method: Method = "scan"
     """Search method. Same results, only the speed differs (see the module docstring)."""
@@ -169,6 +164,7 @@ class Result:
     @property
     def tolerated_mask(self) -> BoolMask:
         """Differing pixels that never formed a cluster: scattered noise."""
+
         return self.diff_mask & ~self.cluster_mask & ~self.text_noise_mask & ~self.shifted_mask
 
     @property
@@ -191,8 +187,8 @@ def compare(
     ``ignore`` marks pixels to skip (True = ignored), in reference image coordinates.
 
     For a plain pass or fail, :func:`matches` gives the same answer and stops at the first
-    cluster. Use ``compare`` to see why, for instance with :func:`clusterdiff.highlight.highlight`.
-    """
+    cluster. Use ``compare`` to see why, for instance with :func:`clusterdiff.highlight.highlight`."""
+
     opts = options if options is not None else Options()
     p = _prepare(reference, current, opts, ignore)
     reference, current, diff, text, candidates = p.reference, p.current, p.diff, p.text, p.candidates
@@ -201,6 +197,7 @@ def compare(
 
     def moved(top: int, left: int, win_h: int, win_w: int) -> bool:
         """``window_moved``, also recording the forgiven window for ``Result.shifted_mask``."""
+
         box = (top, left, win_h, win_w)
         if not window_moved(reference, current, box, opts.color_tolerance, opts.shift_tolerance):
             return False
@@ -240,8 +237,8 @@ def matches(
 
     The regression check: same answer as ``compare(...).matches``, but it does not build the
     masks that explain the result, and returns as soon as one cluster is found. When it fails,
-    call :func:`compare` to see why.
-    """
+    call :func:`compare` to see why."""
+
     opts = options if options is not None else Options()
     p = _prepare(reference, current, opts, ignore)
     if p.size_mismatch:
@@ -304,13 +301,17 @@ GREY_SPREAD = 16
 
 def diff_mask(a: RGBImage, b: RGBImage, color_tolerance: int) -> BoolMask:
     """Pixels where any channel differs by more than ``color_tolerance``."""
+
     # int16 so that the subtraction cannot wrap around like uint8 would.
+    # Then the largest change of R, G and B, per pixel.
     delta = np.abs(a.astype(np.int16) - b.astype(np.int16)).max(axis=2)
     return delta > color_tolerance
 
 
 def is_grey(image: NDArray[np.int16]) -> BoolMask:
     """Pixels whose R, G and B are within ``GREY_SPREAD`` of each other (white and black included)."""
+
+    # largest channel minus smallest channel, per pixel
     return (image.max(axis=2) - image.min(axis=2)) <= GREY_SPREAD
 
 
@@ -318,14 +319,19 @@ def text_noise(a: RGBImage, b: RGBImage, diff: BoolMask, line_guard: int) -> Boo
     """Differing pixels taken as text noise (see ``Options.text_noise``).
 
     Grey in both images, and not on a horizontal or vertical run of ``line_guard`` differing
-    pixels: such a run is a line (grid, axis, border), never a glyph.
-    """
+    pixels: such a run is a line (grid, axis, border), never a glyph."""
+
+    # grey in the reference and in the current image
     both_grey = is_grey(a.astype(np.int16)) & is_grey(b.astype(np.int16))
+
+    # differing, grey in both, and not on a long straight run (a line)
     return diff & both_grey & ~straight_lines(diff, line_guard)
 
 
 def straight_lines(diff: BoolMask, length: int) -> BoolMask:
     """Pixels on a horizontal or vertical run of at least ``length`` differing pixels."""
+
+    # a full 1 x length strip across, or a full length x 1 strip down
     return solid_windows(diff, 1, length) | solid_windows(diff, length, 1)
 
 
@@ -341,21 +347,29 @@ def window_moved(
     * A line moved by 1 px: both match at that offset, so it is forgiven.
     * A line removed: the reference line has no match at any offset in the current image.
     * A line added: the current line has no match at any offset in the reference.
-    * A "4" changed into an "8": no single offset turns one into the other.
-    """
+    * A "4" changed into an "8": no single offset turns one into the other."""
+
     top, left, win_h, win_w = box
     height, width = reference.shape[:2]
+
+    # every offset (dy, dx) of up to shift pixels, except no move at all
     for dy in range(-shift, shift + 1):
         for dx in range(-shift, shift + 1):
             if dy == 0 and dx == 0:
                 continue
+
+            # the window moved forward and moved back must both stay inside the image
             fits_forward  = 0 <= top + dy and top + dy + win_h <= height and 0 <= left + dx and left + dx + win_w <= width
             fits_backward = 0 <= top - dy and top - dy + win_h <= height and 0 <= left - dx and left - dx + win_w <= width
             if not (fits_forward and fits_backward):
                 continue
+
+            # the window, the window moved by (dy, dx), and the window moved back
             here = (slice(top, top + win_h), slice(left, left + win_w))
             forward = (slice(top + dy, top + dy + win_h), slice(left + dx, left + dx + win_w))
             backward = (slice(top - dy, top - dy + win_h), slice(left - dx, left - dx + win_w))
+
+            # reference matches current moved forward, and current matches reference moved back
             if _same(reference[here], current[forward], color_tolerance) and _same(
                 current[here], reference[backward], color_tolerance
             ):
@@ -365,6 +379,8 @@ def window_moved(
 
 def _same(a: RGBImage, b: RGBImage, color_tolerance: int) -> bool:
     """Whether every pixel of ``a`` matches ``b`` within ``color_tolerance``."""
+
+    # every channel of every pixel within the tolerance
     return bool((np.abs(a.astype(np.int16) - b.astype(np.int16)) <= color_tolerance).all())
 
 
@@ -378,8 +394,8 @@ def clusters_scan(
     bottom-right corner, and that corner is a differing pixel, so none is missed.
 
     ``forgive(top, left, height, width)``, if given, can excuse a full window (see
-    ``Options.shift_tolerance``).
-    """
+    ``Options.shift_tolerance``)."""
+
     clusters = np.zeros_like(diff)
     for top, left, win_h, win_w in find_windows(diff, windows, forgive):
         clusters[top : top + win_h, left : left + win_w] = True
@@ -391,17 +407,28 @@ def find_windows(
 ) -> Iterator[tuple[int, int, int, int]]:
     """Each window full of differences, as (top, left, height, width), as soon as it is found.
 
-    The search behind :func:`clusters_scan`. :func:`matches` stops at the first one.
-    """
+    The search behind :func:`clusters_scan`. :func:`matches` stops at the first one."""
+
+    # every differing pixel, as row numbers and column numbers
     ys, xs = np.nonzero(diff)
+
+    # one (y, x) per differing pixel, top to bottom, left to right
     for y, x in zip(ys.tolist(), xs.tolist(), strict=True):
+        # the square and the two strips
         for win_h, win_w in windows:
+            # this pixel as the bottom-right corner of the window
             top = y - win_h + 1
             left = x - win_w + 1
+
+            # off the image, or one pixel of the window does not differ
             if top < 0 or left < 0 or not diff[top : y + 1, left : x + 1].all():
                 continue
+
+            # the content only moved (shift_tolerance)
             if forgive is not None and forgive(top, left, win_h, win_w):
                 continue
+
+            # a full window: a cluster
             yield top, left, win_h, win_w
 
 
@@ -414,8 +441,8 @@ def clusters_connected(
     """Pixels of connected groups of at least ``min_pixels`` differing pixels.
 
     ``forgive(top, left, height, width)``, if given, can excuse a group, judged on its
-    bounding box (see ``Options.shift_tolerance``).
-    """
+    bounding box (see ``Options.shift_tolerance``)."""
+
     clusters = np.zeros_like(diff)
     for group in find_groups(diff, min_pixels, forgive, diagonals):
         for y, x in group:
@@ -431,8 +458,8 @@ def find_groups(
 ) -> Iterator[list[tuple[int, int]]]:
     """Each connected group of at least ``min_pixels`` differing pixels, as soon as it is found.
 
-    The search behind :func:`clusters_connected`. :func:`matches` stops at the first one.
-    """
+    The search behind :func:`clusters_connected`. :func:`matches` stops at the first one."""
+
     for group in connected_groups(diff, diagonals):
         if len(group) < min_pixels:
             continue
@@ -453,8 +480,8 @@ def connected_groups(mask: BoolMask, diagonals: bool = True) -> Iterator[list[tu
 
     A flood fill: start from a pixel not yet seen, then keep adding its touching neighbours.
     With ``diagonals`` (8 neighbours) a checkerboard of differences is one single group,
-    without (4 neighbours) it is single pixels.
-    """
+    without (4 neighbours) it is single pixels."""
+
     neighbours = NEIGHBOURS_8 if diagonals else NEIGHBOURS_4
     height, width = mask.shape
     seen = np.zeros_like(mask)
@@ -478,6 +505,7 @@ def connected_groups(mask: BoolMask, diagonals: bool = True) -> Iterator[list[tu
 
 def clusters_vectorized(diff: BoolMask, windows: Sequence[Window]) -> BoolMask:
     """Pixels covered by a window full of differences, found for all positions at once."""
+
     clusters = np.zeros_like(diff)
     for win_h, win_w in windows:
         clusters |= solid_windows(diff, win_h, win_w)
@@ -494,8 +522,8 @@ def solid_windows(mask: BoolMask, win_h: int, win_w: int) -> BoolMask:
        equals ``win_h * win_w``. This marks each full window by its top-left corner.
     2. A pixel is covered if some full window has its top-left corner up to ``win_h - 1``
        rows above and ``win_w - 1`` columns left of it. Counting the marked corners in that
-       range is again a window sum, over the corner map padded back to the image size.
-    """
+       range is again a window sum, over the corner map padded back to the image size."""
+
     height, width = mask.shape
     if win_h > height or win_w > width:
         return np.zeros_like(mask)
@@ -517,10 +545,16 @@ def _window_sums(mask: BoolMask, win_h: int, win_w: int) -> NDArray[np.int64]:
 
     ``table[y, x]`` holds the number of True values above and left of ``(y, x)``. The count
     inside any rectangle is then its bottom-right total, minus the strip above, minus the
-    strip to the left, plus the top-left corner that was subtracted twice.
-    """
+    strip to the left, plus the top-left corner that was subtracted twice."""
+
+    # one extra row and column of zeros on top and left, so the first windows need no special case
     table = np.zeros((mask.shape[0] + 1, mask.shape[1] + 1), dtype=np.int64)
+
+    # running total down each column, then along each row: the count above and left of each pixel
     table[1:, 1:] = mask.cumsum(axis=0, dtype=np.int64).cumsum(axis=1)
+
+    # each slice is one corner of every window at once:
+    # bottom-right, minus above, minus left, plus top-left (subtracted twice)
     return (
         table[win_h:, win_w:]
         - table[:-win_h, win_w:]

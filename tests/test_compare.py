@@ -216,6 +216,17 @@ def test_whole_image_shifted_by_one_pixel_matches_with_shift_tolerance() -> None
     assert compare(reference, current, THIN_LINES).matches
 
 
+def test_change_in_a_shifted_image_still_fails_with_shift_tolerance() -> None:
+    """The moved content is forgiven, the changed content is not."""
+    reference = with_block(with_block(blank(), 4, 4, 1, 20), 8, 8, 10, 10, color=(0, 90, 200))
+    changed = with_block(reference, 8, 8, 10, 10, color=(200, 30, 30))
+    current = blank()
+    current[1:, 1:] = changed[:-1, :-1]
+    result = compare(reference, current, THIN_LINES)
+    assert not result.matches
+    assert result.shifted_mask[5, 5:24].all()  # the moved line
+
+
 def test_solid_change_still_fails_with_shift_tolerance() -> None:
     """Inside a new block, no pixel has a match nearby in the old image."""
     assert not compare(blank(), with_block(blank(), 10, 10, 6, 6), THIN_LINES).matches

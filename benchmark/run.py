@@ -1,12 +1,20 @@
-"""Benchmark: clusterdiff vs pixelmatch (Playwright's comparator) on generated charts and wafer maps.
+"""Benchmark: clusterdiff vs common comparison methods on generated charts and wafer maps.
 
-Run with ``uv run python -m benchmark``. Results are printed and written to
+Run with ``uv run python -m benchmark.run``. Results are printed and written to
 ``benchmark/results.md``.
 
 For every base chart, each noise variant must match and each regression must fail.
 pixelmatch runs with Playwright's ``toHaveScreenshot`` defaults (``threshold=0.2``,
 anti-aliasing detection on) and fails when more pixels differ than the ``maxDiffPixels``
 budget. Its count is computed once per pair and checked against several budgets.
+
+The other baselines stand for the usual ways to compare images:
+
+* **pixel budget**: clusterdiff's colour check, then a number of differing pixels allowed for
+  the whole image (how ImageMagick's ``AE`` metric with ``-fuzz`` or Resemble.js decide).
+* **RMS**: the root mean square of the channel differences, the score behind pytest-mpl's
+  tolerance (see :mod:`benchmark.baselines`).
+* **SSIM**: structural similarity with scikit-image's defaults (jest-image-snapshot offers SSIM).
 """
 
 from concurrent.futures import ProcessPoolExecutor
@@ -17,10 +25,11 @@ from typing import Literal
 from PIL import Image
 from pixelmatch.contrib.PIL import pixelmatch
 
+from benchmark.baselines import rms, ssim
 from benchmark.categories import ALL_GROUPS, GROUP, Group, verdict
 from benchmark.charts import NOISE, REGRESSIONS, Kind, applies, base_chart, render
 from benchmark.wafers import WAFER_REGRESSIONS, WaferKind, base_wafer, render_wafer, wafer_applies
-from clusterdiff.compare import Options, RGBImage, compare
+from clusterdiff.compare import Options, RGBImage, compare, diff_mask
 
 type Category = Literal["noise", "regression"]
 
@@ -40,6 +49,9 @@ CLUSTERDIFF_SETTINGS: dict[str, Options] = {
     "clusterdiff group 20 px, 4 neighbours, shift 1": Options(
         cluster_rule="connected", min_group_pixels=20, group_diagonals=False, shift_tolerance=1
     ),
+    "clusterdiff group 40 px, 4 neighbours, shift 1": Options(
+        cluster_rule="connected", min_group_pixels=40, group_diagonals=False, shift_tolerance=1
+    ),
     "clusterdiff strip 4, shift 1": Options(strip_width=4, shift_tolerance=1),
     "clusterdiff square 2, shift 1": Options(square=2, shift_tolerance=1),
     "clusterdiff colour 10, shift 1": Options(color_tolerance=10, shift_tolerance=1),
@@ -49,6 +61,35 @@ CLUSTERDIFF_SETTINGS: dict[str, Options] = {
 }
 PIXEL_BUDGETS = (0, 100, 500, 2000)
 """maxDiffPixels values tried for pixelmatch. Playwright's default is 0."""
+
+type Score = Literal["pixelmatch", "pixel budget", "rms", "ssim"]
+
+
+@dataclass(frozen=True, slots=True)
+class Baseline:
+    """A whole-image score, and the threshold past which the images fail."""
+
+    score: Score
+    threshold: float
+    higher_is_closer: bool = False
+    """True for a similarity (SSIM), False for a distance or a count."""
+
+    def passes(self, value: float) -> bool:
+        return value >= self.threshold if self.higher_is_closer else value <= self.threshold
+
+
+BASELINES: dict[str, Baseline] = {
+    **{f"pixelmatch maxDiffPixels={b}": Baseline("pixelmatch", b) for b in PIXEL_BUDGETS},
+    "pixel budget 0": Baseline("pixel budget", 0),
+    "pixel budget 65": Baseline("pixel budget", 65),
+    "RMS 1.3": Baseline("rms", 1.3),
+    "RMS 2 (pytest-mpl default)": Baseline("rms", 2),
+    "SSIM 0.9998": Baseline("ssim", 0.9998, higher_is_closer=True),
+    "SSIM 0.999": Baseline("ssim", 0.999, higher_is_closer=True),
+}
+"""Thresholds are the loosest that still catch every change (65 px, RMS 1.3, SSIM 0.9998),
+found from these results, plus a looser one to show what it costs. That choice favours the
+baselines: clusterdiff's settings were not tuned on these pairs."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +104,7 @@ class Pair:
 class Outcome:
     pair: Pair
     clusterdiff_matches: dict[str, bool]
-    pixelmatch_count: int
+    scores: dict[Score, float]
 
 
 def all_pairs() -> list[Pair]:
@@ -98,20 +139,25 @@ def images(pair: Pair) -> tuple[RGBImage, RGBImage]:
 def evaluate(pair: Pair) -> Outcome:
     reference, current = images(pair)
     matches = {name: compare(reference, current, opts).matches for name, opts in CLUSTERDIFF_SETTINGS.items()}
-    count = pixelmatch(Image.fromarray(reference), Image.fromarray(current), threshold=0.2)
-    return Outcome(pair, matches, count)
+    scores: dict[Score, float] = {
+        "pixelmatch": pixelmatch(Image.fromarray(reference), Image.fromarray(current), threshold=0.2),
+        "pixel budget": int(diff_mask(reference, current, 25).sum()),
+        "rms": rms(reference, current),
+        "ssim": ssim(reference, current),
+    }
+    return Outcome(pair, matches, scores)
 
 
 def method_names() -> list[str]:
-    return [*CLUSTERDIFF_SETTINGS, *(f"pixelmatch maxDiffPixels={b}" for b in PIXEL_BUDGETS)]
+    return [*CLUSTERDIFF_SETTINGS, *BASELINES]
 
 
 def passes(outcome: Outcome, method: str) -> bool:
     """Whether ``method`` says the two images match."""
     if method in outcome.clusterdiff_matches:
         return outcome.clusterdiff_matches[method]
-    budget = int(method.rsplit("=", 1)[1])
-    return outcome.pixelmatch_count <= budget
+    baseline = BASELINES[method]
+    return baseline.passes(outcome.scores[baseline.score])
 
 
 def is_correct(outcome: Outcome, method: str) -> bool:
@@ -142,8 +188,9 @@ def report(outcomes: list[Outcome]) -> str:
         "",
         "## Summary",
         "",
-        "Regressions (caught, want all): **core** and a removed **thin line** must always be caught, and "
-        "a **text change** too, except by a setting that tolerates text noise. "
+        "Regressions (caught, want all): **core** regressions must always be caught. Missing a removed "
+        "**thin line**, a removed **marker** or a **text change** is a trade-off, named in the verdict, "
+        "for images without them or with noise nothing else tolerates. "
         "A **small die** or a **gradient step** on a wafer map depends on the image type: it shows which `square` or `color_tolerance` that type needs, "
         "and is left out of the verdict. Noise (passed): **anti-aliasing** matters most, "
         "**text** only for text-tolerant settings, a **whole-image shift** is a bonus.",
@@ -175,3 +222,7 @@ def main() -> None:
     print(text)
     (Path(__file__).parent / "results.md").write_text(text)
 
+
+
+if __name__ == "__main__":
+    main()

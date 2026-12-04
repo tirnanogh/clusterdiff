@@ -9,7 +9,7 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from benchmark.categories import ALL_GROUPS, GROUP, Group, verdict
+from benchmark.categories import ALL_GROUPS, GROUP, NOISE_GROUPS, Group, verdict
 from benchmark.run import Pair, all_pairs, images
 from clusterdiff.compare import Options, compare
 
@@ -68,9 +68,31 @@ def score(results: list[tuple[Pair, dict[str, bool]]]) -> list[Score]:
     return scores
 
 
+JUDGED: tuple[Group, ...] = ("core", "thin line", "marker", "text change", *NOISE_GROUPS)
+"""Groups a setting is judged on. Small dies and gradient steps need their own setting."""
+
+
+def outclassed(s: Score, scores: list[Score]) -> bool:
+    """Whether another setting does at least as well on every judged group, and better on one.
+
+    A trade-off (a setting that misses thin lines, markers or text changes) is only worth
+    choosing if it tolerates noise that no setting missing less can tolerate.
+    """
+    return any(
+        all(t.correct[g] >= s.correct[g] for g in JUDGED) and any(t.correct[g] > s.correct[g] for g in JUDGED)
+        for t in scores
+    )
+
+
 def report(scores: list[Score]) -> str:
-    """Usable settings, grouped by identical outcome, best noise tolerance first."""
-    usable = [s for s in scores if not s.verdict.startswith("no")]
+    """Usable settings, grouped by identical outcome, best noise tolerance first.
+
+    Trade-off settings are listed only when no other setting outclasses them.
+    """
+    usable = [
+        s for s in scores
+        if s.verdict == "yes" or (not s.verdict.startswith("no") and not outclassed(s, scores))
+    ]
     outcomes: dict[tuple[str, tuple[int, ...]], list[str]] = {}
     for s in usable:
         key = (s.verdict, tuple(s.correct[g] for g in GROUPS))
@@ -83,7 +105,9 @@ def report(scores: list[Score]) -> str:
     lines = [
         "# Option sweep",
         "",
-        f"{len(scores)} settings, {len(usable)} of them usable (see benchmark/categories.py for the rules). "
+        f"{len(scores)} settings, {len(usable)} of them listed: every setting that catches all changes, "
+        "and every trade-off (a setting that misses thin lines, markers or text changes) that no other "
+        "setting outclasses. See benchmark/categories.py for the rules. "
         "Settings with identical results are listed together.",
         "",
         "| Usable | " + " | ".join(f"{g} ({first.total[g]})" for g in GROUPS) + " | Settings |",

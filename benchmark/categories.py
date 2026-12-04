@@ -3,7 +3,11 @@
 Not every case deserves the same weight:
 
 * **Core** regressions must always be caught.
-* A removed **thin line** must be caught too.
+* A removed **thin line** or **marker** should be caught. A setting that misses them can still
+  be the right trade-off for images with no thin lines or markers, or whose noise nothing else
+  tolerates (blended edges, coloured text): the verdict says what it misses, so the choice is
+  informed. A marker is always crossed by its own line, so its removal leaves a ring with gaps,
+  not a solid shape.
 * A **text change** must be caught, except by a setting that tolerates text noise (to such a
   setting, changed text and redrawn text look the same).
 * **Anti-aliasing** noise is what the library exists to tolerate.
@@ -16,9 +20,9 @@ Not every case deserves the same weight:
 
 from typing import Literal
 
-type Group = Literal["core", "thin line", "text change", "small die", "gradient step", "anti-aliasing", "text", "whole-image shift"]
+type Group = Literal["core", "thin line", "marker", "text change", "small die", "gradient step", "anti-aliasing", "text", "whole-image shift"]
 
-REGRESSION_GROUPS: tuple[Group, ...] = ("core", "thin line", "text change", "small die", "gradient step")
+REGRESSION_GROUPS: tuple[Group, ...] = ("core", "thin line", "marker", "text change", "small die", "gradient step")
 NOISE_GROUPS: tuple[Group, ...] = ("anti-aliasing", "text", "whole-image shift")
 ALL_GROUPS: tuple[Group, ...] = (*REGRESSION_GROUPS, *NOISE_GROUPS)
 
@@ -27,7 +31,7 @@ GROUP: dict[str, Group] = {
     "tick label changed": "text change",
     "legend moved": "core",
     "series colour changed": "core",
-    "missing marker": "core",
+    "missing marker": "marker",
     "missing grid line": "thin line",
     "missing axis line": "thin line",
     "die changed bin": "core",
@@ -45,11 +49,15 @@ GROUP: dict[str, Group] = {
 
 
 def verdict(correct: dict[Group, int], total: dict[Group, int]) -> str:
-    """Whether a setting is usable, from its correct answers per group."""
+    """Whether a setting is usable, from its correct answers per group.
+
+    Missing a core regression rules a setting out. Missing thin lines, markers or text changes
+    is a trade-off: the verdict names what is missed.
+    """
     if correct["core"] < total["core"]:
         return "no: misses core regressions"
-    if correct["thin line"] < total["thin line"]:
-        return "no: misses thin lines"
-    if correct["text change"] < total["text change"]:
-        return "text only: misses text changes"
-    return "yes"
+    trade_offs: tuple[Group, ...] = ("thin line", "marker", "text change")
+    missed = [f"{g}s" for g in trade_offs if correct[g] < total[g]]
+    if not missed:
+        return "yes"
+    return "trade-off: misses " + ", ".join(missed)

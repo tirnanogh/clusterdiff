@@ -23,6 +23,9 @@ UIs): it ignores anti-aliasing noise but catches real changes.**
      couple of hours: first a pixel budget, which failed on noise or let changes through. Then,
      by testing, the cluster rule. It ran for years on thousands of statistical charts: wafer
      maps and about 20 other chart types, each with its own options.
+     The image comparison was one layer: titles and legends were checked as text, values through
+     the tooltips (on wafer maps, a binary search found each die to hover, as its position
+     shifted a little between runs), and the picture covered the drawing.
      This repo: recreate with Claude Code something I built long ago and liked, and show the
      approach: a real problem solved with an algorithm, then a benchmark to challenge each
      choice. Link to "How it was built" (my decisions vs AI proposals). -->
@@ -40,36 +43,65 @@ UIs): it ignores anti-aliasing noise but catches real changes.**
 
 ## When to use it
 
-<!-- Target category: generated images, not photos. Images drawn by code (flat colours, sharp
-     edges, text, thin lines) and not too complex, so a real change stands out as a solid block.
-     The original use case: thousands of statistical charts of about 20 types, each with its own
-     options. Wafer maps are the clearest example: each die drawn as a cell coloured by its bin
-     or by a parameter value. A die that changes bin is a solid block of a new colour,
-     so it fails. Anti-aliasing along the die borders is thin and scattered, so it passes.
-     The benchmark measures two limits on wafer maps: a die smaller than `square` px needs a
-     lower `square`. On a gradient colour scale, a small value change stays below
-     color_tolerance unless it is lowered (25 held well for years on bin colours).
-     The same holds for any rendered, synthetic image.
-     Common thread: images with nothing inside to target, compared across runs or machines whose
-     rendering noise varies.
-     - Canvas-based charts in web apps (Chart.js, ECharts, Plotly in WebGL mode): a <canvas> has
-       no DOM inside.
-     - Server-side or library plots: matplotlib / seaborn figures, reports rendered to PNG, a
-       plotting library's own tests.
-     - Cross-machine screenshot tests: the same page on a dev laptop and in CI differs in font
-       hinting and anti-aliasing. clusterdiff compares screenshots taken by any tool.
-     - Native and desktop apps (Qt, Swing, games): no DOM at all.
-     - Rendered documents and maps: PDF pages as images, map tiles.
+clusterdiff is for generated images: images drawn by code, with flat colours, sharp edges,
+text and thin lines, and not too busy. On those, a real change stands out as a solid block and
+rendering noise does not. I built it for statistical charts (about 20 types, each with its own
+options) and wafer maps, where each die is a cell coloured by its bin or by a parameter value.
 
-     When it is not the right tool:
-     - Photos, textures, gradients, very dense or busy images: natural noise forms solid blocks
-       everywhere, so the cluster rule has nothing to separate. Perceptual metrics (SSIM, ImageMagick
-       compare) or AI tools are designed for those.
-     - The parts can be checked as elements: DOM or text assertions are more precise.
-     - Every pixel must match: a zero pixel budget or a hash is simpler.
-     - Rendering noise cannot be avoided and every 1-pixel line matters: the default catches
-       those lines, but then fails on blended edges too. No setting does both.
-     - A colour drifts slightly but stays within color_tolerance: not seen as a difference. -->
+The main case is output that is not consistent. The same chart does not come out the same
+twice, so an exact comparison fails at random and the images can't be tested at all. The
+guidelines below come from the [comparison](#compared-with) with other tools, on the same
+generated images.
+
+**Use it when the output is not consistent:**
+
+- **The rendering noise changes between runs** and you can't pin it: text drawn client-side,
+  another machine, another font engine. A pixel budget, RMS and SSIM catch all 140 changes once
+  their threshold is tuned, and then tolerate 6 to 10 of 200 anti-aliasing pairs. clusterdiff's
+  connected rule catches them all too, and tolerated 55.
+- **Text anti-aliasing is what breaks your tests.** The fixes I know are a mask or a higher
+  threshold. A mask has to cover every label, tick and legend, and follow them when a chart
+  changes. I found that heavy to manage. A higher threshold lets real changes through too.
+  `text_noise` targets the text instead. It forgives grey changes shaped like text and keeps
+  checking the rest. With `shift_tolerance=1`, it tolerated all the text jitter and 34 of 50
+  font-engine changes. It still caught every change that was not text. The price is that
+  changed text is no longer caught. When I could, I checked the legend and text on their own,
+  as elements, and read the values from the tooltips. The image comparison covered the drawing.
+- **The whole image can move by a pixel** (a margin, a scrollbar). The shift check forgives
+  it and still catches real changes. No whole-image score does.
+
+**It also helps when:**
+
+- **The images vary in size or content.** Its rules are sizes in pixels, so one setting fits
+  every image. A whole-image threshold has to be tuned per kind of image, with thin margins.
+- **You need to see why a comparison failed.** Every differing pixel is either part of a
+  cluster, tolerated, or forgiven, and `highlight` draws that.
+- **The whole chart is what matters.** Some images have nothing inside to target: a canvas
+  chart, a matplotlib figure, a native app, a PDF page rendered as an image. Others have too
+  much: an SVG chart where every bar, die and tick is its own element. Checking those one by
+  one gets very hard. One image comparison checks the whole chart at once.
+
+**Use something else when:**
+
+- **The output is consistent:** the renderer is pinned and every run gives the same pixels. A
+  zero pixel budget or a hash is simpler. On the benchmark, a zero budget caught every change, the smallest dies
+  included.
+- **You only need a few specific elements:** a title, a total, one label. A DOM or text
+  assertion is more precise for those. It also works alongside an image comparison.
+- **The question is "would a person notice?"** pixelmatch's perceptual distance or an AI tool
+  answers that. clusterdiff answers "did the output change?".
+- **Photos, textures, gradients, very busy images.** Natural noise forms solid blocks
+  everywhere, so the cluster rule has nothing to separate. SSIM or an AI tool is designed for
+  those.
+
+**Know its limits:**
+
+- **Blended edges and thin lines.** No setting tolerates edges blended differently and still
+  catches a removed 1 px line, because they have the same shape. Strip 4 tolerates every
+  anti-aliasing pair but misses thin lines.
+- **Small colour changes.** A change below `color_tolerance` is not seen. On a gradient colour
+  scale, lower it (see [choosing the options](#choosing-the-options)).
+- **Changed text with `text_noise`.** That option gives up on text on purpose.
 
 ## Benchmark
 
@@ -78,16 +110,65 @@ UIs): it ignores anti-aliasing noise but catches real changes.**
 
 ## Compared with
 
-- **Playwright `toHaveScreenshot`** uses [pixelmatch](https://github.com/mapbox/pixelmatch): a
-  perceptual colour distance per pixel (YIQ, `threshold=0.2` by default) with anti-aliasing
-  detection, then one budget for the whole image (`maxDiffPixels` / `maxDiffPixelRatio`).
-  Masks are given as element locators.
-- **pytest-mpl** compares matplotlib figures with a single RMS tolerance over the whole image.
-- **ImageMagick `compare`** (AE, RMSE, SSIM, `-fuzz`) and AI visual tools give one score per
-  image and are mostly designed with photos in mind.
+Most tools reduce a comparison to one number for the whole image (pixels past a tolerance,
+RMS, SSIM) and fail past a threshold. clusterdiff decides on the shape of the differences
+instead. It complements these tools more than it replaces them: it can compare the screenshots
+they take.
 
-clusterdiff targets generated images, where a faint 1 px line matters and edge blending does not.
-It complements these tools: it can compare the screenshots they take.
+| Tool | How it decides | What it does that clusterdiff doesn't |
+|---|---|---|
+| Playwright `toHaveScreenshot` ([pixelmatch](https://github.com/mapbox/pixelmatch)) | Perceptual colour distance per pixel (YIQ, `threshold=0.2`), anti-aliasing detection, then a pixel budget for the whole image (`maxDiffPixels`, 0 by default) | Takes the screenshots, masks by element locator, manages the baselines |
+| jest-image-snapshot | pixelmatch or SSIM, then a budget in pixels or percent | Optional blur before comparing, Jest's snapshot workflow |
+| pytest-mpl | RMS of the channel differences (tolerance 2 by default), or a hash | Renders matplotlib figures straight from tests, manages baselines, HTML summary |
+| Resemble.js, BackstopJS | Per-channel tolerance, optional anti-aliasing and colour ignoring, then a mismatch percentage | Scenario-based web testing with visual reports |
+| ImageMagick `compare` | One metric per image: AE with `-fuzz`, RMSE, SSIM and more | Any image format, a CLI everywhere, many metrics |
+| AI visual tools (such as Applitools Eyes) | Trained models, with match levels such as layout only | Accepts content or layout changes a person would accept, hosted review dashboard |
+
+### On the benchmark
+
+The [benchmark](benchmark/results.md) runs the method behind each of these on the same 480
+pairs: pixelmatch with Playwright's defaults, a pixel budget (the colour check, then a count, as
+ImageMagick's `AE` and Resemble.js do), RMS (pytest-mpl) and SSIM (scikit-image's defaults, as
+offered by jest-image-snapshot). For the budget, RMS and SSIM, I picked the loosest threshold
+that still catches all 140 changes, after seeing the results. That favours them: clusterdiff's
+settings were not tuned on these pairs.
+
+| Method | Changes caught (of 140) | Anti-aliasing tolerated (of 200) | Font engine (of 50) |
+|---|---|---|---|
+| pixelmatch, Playwright defaults | 111 | 13 | 0 |
+| Pixel budget, 65 px | 140 | 6 | 0 |
+| RMS 2 (pytest-mpl's default) | 120 | 35 | 0 |
+| RMS 1.3 | 140 | 10 | 0 |
+| SSIM 0.9998 | 140 | 8 | 0 |
+| clusterdiff default | 140 | 12 | 0 |
+| clusterdiff connected, 40 px, 4 neighbours | 140 | 55 | 0 |
+| clusterdiff `text_noise`, shift 1 (misses changed text) | 120 | 126 | 34 |
+| clusterdiff strip 4 (misses thin lines, 1 marker) | 99 | 200 | 0 |
+
+With a threshold tuned on the images, a whole-image score catches everything and tolerates
+about as little noise as clusterdiff's default. Two things set them apart:
+
+- **The threshold depends on the image.** The margins are thin: SSIM 0.9998 fails, and a die
+  that changed bin scores up to 0.99973. RMS also shrinks with image size: the same 66 px text
+  change scores 2.25 on these 640 x 400 charts, and half that on an image four times larger.
+  clusterdiff's rules are sizes in pixels (a 4 x 4 square, a 40 px group), the same on any image.
+- **Shape tolerates more.** Judging the shape of the differences, clusterdiff tolerated 55 of
+  200 anti-aliasing pairs while still catching every change. With a known trade-off, it goes
+  much further: all 200 anti-aliasing pairs when thin lines and markers do not matter.
+
+One more case is left out of the table, because none of the other methods tries to handle it:
+the whole image moved by 1 px (a margin, a scrollbar, another browser). Every pixel with
+content changes, so any whole-image score fails. With `shift_tolerance=1`, clusterdiff checks
+whether each cluster only moved. Added to the default, to the connected rule or to strip 4, it
+tolerated all 50 shifted images, caught the same changes and changed no number in the table.
+A real change that comes with a shift still fails: the moved content is forgiven, the changed
+content is not. It has a cost with the window rule, which checks every solid window it finds:
+on a noisy chart, 400 ms or more instead of 50 to 90 ms. The connected rule checks once per
+group, and stays under 40 ms with the shift check ([timing](benchmark/timing.md)).
+
+`text_noise` is the exception, which is why its row includes the shift: redrawn text partly
+moves as a block, so the shift check forgives more of it. Without it, `text_noise` tolerated
+100 of 200 anti-aliasing pairs and none of the font-engine pairs.
 
 ### A simple colour check is enough
 
@@ -127,8 +208,10 @@ change above `color_tolerance`, even 1 pixel thick, and every extra tolerance is
 
 The figures come from the [benchmark](benchmark/results.md): 20 generated charts and 30 wafer
 maps, with 180 real changes and 300 noise pairs. 140 of the changes (chart regressions, removed
-lines, changed text, a die that changes bin) must be caught by every setting. The other 40
-(very small dies, small steps on a gradient) depend on the image type and have their own rows.
+lines and markers, changed text, a die that changes bin) are caught by the recommended settings.
+Two rows give some of them up on purpose, for noise that nothing else tolerates, and say what
+they miss. The other 40 changes (very small dies, small steps on a gradient) depend on the image
+type and have their own rows.
 
 | Context | Options | Why |
 |---|---|---|
@@ -136,7 +219,7 @@ lines, changed text, a die that changes bin) must be caught by every setting. Th
 | Charts with thin lines that matter, rendered with small shifts | `shift_tolerance=1` | The default 1 px strip still catches a missing grid line, and the shift check forgives a line that only moved by 1 px. Caught all 140 changes and tolerated the whole image moving by 1 px (50 of 50). |
 | Small curved shapes (markers, dots, icons), or the most noise tolerated without giving anything up | `cluster_rule="connected", min_group_pixels=40, group_diagonals=False, shift_tolerance=1` | Judges a change by its size, not its shape, so a ring or a removed marker is caught even though no straight strip fits in it. Caught all 140 changes and, of the 96 settings in the [option sweep](benchmark/sweep.md), tolerated the most anti-aliasing noise while doing so (55 of 200 pairs, all of them small text jitter, against 12 for the default). Unlike `text_noise`, it still catches changed text. Lower `min_group_pixels` if a change that matters can be smaller than 40 pixels. |
 | Same image could shift by a pixel (a different browser, a margin or a scrollbar) | add `shift_tolerance=1` to any setting | Content that moved as a whole is forgiven, content that changed is not. |
-| Renderers that blend edges differently (pixel snapping, sub-pixel positions) | `strip_width=3, shift_tolerance=1` | Tolerated 166 of 200 anti-aliasing pairs, **but missed every removed 1 px line (0 of 40) and one small marker.** Use it only where those cannot regress, or mask them. No setting in the sweep tolerates blended edges and still catches every change. |
+| Renderers that blend edges differently (pixel snapping, sub-pixel positions), or coloured text that `text_noise` cannot forgive | `strip_width=4, shift_tolerance=1` | A trade-off: tolerated all 200 anti-aliasing pairs, against 55 at best for a setting that catches everything, **but missed every removed 1 px line (0 of 40) and one marker of 10.** A marker is crossed by its own line, so a removed one leaves a ring with gaps that a 4 px strip may not fit in. Use it only where thin lines and markers cannot regress on their own, or mask them. |
 | Text whose anti-aliasing changes between runs (a chart drawn client-side, another font engine) and cannot be pinned | `text_noise=True, shift_tolerance=1` | Ignores text: every grey-to-grey change is forgiven, except on a straight run of 16 px or more, so a removed grid line or axis is still caught. Tolerated all the text jitter (100 of 100), 126 of 200 anti-aliasing pairs in all and 34 of 50 font-engine changes, and caught every non-text change (120 of 120). **Changed text is not caught**: mask the text that must be checked. |
 | Wafer maps or grids with very small cells (under about 5 px) | `square=2` | A die drawn with its border has only about 3 x 3 pixels of colour, too small for the default 4 x 4 square (0 of 10 caught). A square of 2 caught all 10 and still caught all 140 changes. |
 | Colours on a gradient scale (parameter maps, heat maps) | `color_tolerance=10` | Neighbouring values have close colours: at 25, only 2 of 30 small steps (3 to 10% of the scale) were caught. At 10, 20 of 30, and still all 140 changes. |

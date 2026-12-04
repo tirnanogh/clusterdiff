@@ -193,8 +193,8 @@ start, the comparison runs on the whole chart.)
 
 **Where it fails.** Changed text. To this option, text that changed and text that was redrawn
 look the same: both are grey strokes moving among grey strokes. Grey elements that are not
-text (a grey bar, a grey series) are forgiven too, unless they change as a line. Mask the text
-that must be checked, or check it another way (DOM, OCR).
+text (a grey bar, a grey series) are forgiven too, unless they change as a line. Check the
+text that matters as text (DOM, OCR).
 
 ![A tick label changed from Q4 to Q8: caught by default, missed by text_noise](figures/text_noise_changed_text.png)
 
@@ -220,4 +220,4 @@ regenerate all the references.
   with a summed-area table (better for large or very noisy images). Same results, checked by a
   test.
 - **`ignore`** (an argument of `compare`, not an option): a mask of pixels never compared, for
-  areas expected to change (a date, a timestamp) or text that `text_noise` should not decide on.
+  areas expected to change (a date, a timestamp).

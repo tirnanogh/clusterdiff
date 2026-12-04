@@ -88,7 +88,7 @@ class Options:
     straight run of at least ``line_guard`` differing pixels: no glyph is that long, so a
     removed grid line or axis is still caught. See ``GREY_SPREAD`` for what counts as grey.
     Caveat: changed text is forgiven too, and so is any other grey element that changes
-    without forming a line. Mask the text that must be checked.
+    without forming a line. Check the text that matters as text (DOM, OCR).
     """
 
     line_guard: int = 16

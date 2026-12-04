@@ -130,8 +130,11 @@ of 92 pixels.
 
 ![A ring marker removed: missed with strip 3, caught with the connected rule](figures/connected_ring.png)
 
-**Where it fails.** Anti-aliasing along an edge forms one long connected line: this rule fails
-on any edge noise, so it is meant to be used with `shift_tolerance`.
+**Where it fails.** Anti-aliasing along a long edge forms one long connected line, bigger than
+any group size worth using, so the rule needs `shift_tolerance` for noise that comes from a
+shift. Glyph noise is broken into small groups and tolerated better than by the default: the
+[option sweep](../benchmark/sweep.md) found 40 px groups with 4 neighbours and shift 1 to be the
+most noise-tolerant setting that still catches every change.
 
 ### `group_diagonals` (True)
 

@@ -108,11 +108,15 @@ continuous 1 px lines along every edge: with strip 1 they fail, like a removed l
 in shape they are the same thing. No window setting tolerates them and still catches thin
 lines.
 
+A single changed character in small text can fill no window at all. Its strokes are thin and
+shorter than 8 px. On the benchmark, the default missed 26 of 60 single digits changed in 7 to
+11 pt text. The connected rule with small groups catches them (see below).
+
 A wider strip is a trade-off you can choose. With `strip_width=4, shift_tolerance=1`, the
-[option sweep](../benchmark/sweep.md) tolerated all the text jitter, sub-pixel shifts and pixel
-snapping (50 of 50 each), but
-missed every removed 1 px line and one marker of 10. A marker is crossed by its own line, so a
-removed one leaves a ring with gaps, and a 4 px strip may not fit in it.
+[option sweep](../benchmark/sweep.md) tolerated 198 of 200 text jitter, sub-pixel shift and
+pixel snapping pairs, but missed every removed 1 px line, one marker of 10 and 54 of 80 small
+text changes. A marker is crossed by its own line, so a removed one leaves a ring with gaps,
+and a 4 px strip may not fit in it.
 
 ---
 
@@ -150,12 +154,26 @@ of 92 pixels.
 ![A ring marker removed: missed with strip 3, caught with the connected rule](figures/connected_ring.png)
 
 **Where it fails.** Anti-aliasing along an edge forms one long connected line: this rule fails
-on any edge noise. Text noise is different, it breaks into small groups. With 40 px groups and
-`group_diagonals=False`, the [option sweep](../benchmark/sweep.md) tolerated slight text jitter
-(0.2 px) on 47 of 50 charts, and heavier jitter (0.5 px) on 8. That is the most of any setting
-that still catches every change. It also holds as the text grows: on images of 5 to 80
-jittered labels, it matched 18 to 20 of 20 with slight jitter ([details](../benchmark/text_amount.md)). On the benchmark, adding `shift_tolerance=1` to it changed nothing but the
-whole-image shifts.
+on any edge noise. Text noise is different, it breaks into small groups.
+
+`min_group_pixels` is the trade-off. A real change smaller than it passes, by design (a test
+shows a 39 px block passing with 40 px groups). A single digit changed in small text is about
+as small as text jitter, so the size that tolerates jitter also misses some digits. On the
+benchmark, with `group_diagonals=False`:
+
+| `min_group_pixels` | Single digits caught (of 60) | Slight text jitter tolerated (of 50) |
+|---|---|---|
+| 10 | 60 | 4 |
+| 20 | 54 | 13 |
+| 30 | 40 | 40 |
+| 40 | 28 | 47 |
+
+Every row caught every changed value, line, marker and tick label. At 10 px, it caught all
+200 changes, like `square=2` and no other setting of the [option sweep](../benchmark/sweep.md).
+At 40 px, it tolerated the most jitter of the settings that still check text. It also holds as the text
+grows. On images of 5 to 80 jittered labels, it matched 18 to 20 of 20 with slight jitter
+([details](../benchmark/text_amount.md)). On the benchmark, adding `shift_tolerance=1` to it
+changed nothing but the whole-image shifts.
 
 ### `group_diagonals` (True)
 
@@ -182,7 +200,7 @@ run of at least `line_guard` differing pixels: no glyph is that long, so it is a
 axis, border).
 
 **What it tolerates.** Text redrawn at another sub-pixel position. On the benchmark charts,
-with `shift_tolerance=1`, it tolerated all the text jitter (100 of 100 pairs) and 34 of 50
+with `shift_tolerance=1`, it tolerated all the text jitter (100 of 100 pairs) and 20 of 50
 font-engine changes.
 
 ![Tick label redrawn 0.5 px away: a false alarm by default, tolerated by text_noise](figures/text_noise_jitter.png)
@@ -206,9 +224,10 @@ Lower values catch shorter lines but treat tall glyph strokes as lines.
 **A one-off use.** After a renderer change (a new font engine, a browser or library upgrade),
 every reference image changes at once. One pass with
 `text_noise=True, strip_width=4, shift_tolerance=1` shows whether anything other than the
-rendering changed. On the benchmark, it tolerated every font-engine change, every text jitter,
-sub-pixel shift and pixel snapping pair (50 of 50 each). It also misses changed text, removed thin lines and some
-markers, which is easier to accept for one check than on every run. If nothing else changed,
+rendering changed. On the benchmark, it tolerated every font-engine change, every text
+jitter, sub-pixel shift and pixel snapping pair (50 of 50 each). It also misses changed text,
+removed thin lines and some markers, which is easier to accept for one check than on every
+run. If nothing else changed,
 regenerate all the references.
 
 ---
@@ -221,5 +240,5 @@ regenerate all the references.
   (easy to read, fast for typical charts). `"vectorized"` tests every window position at once
   with a summed-area table (better for large or very noisy images). Same results, checked by a
   test.
-- **`ignore`** (an argument of `compare`, not an option): a mask of pixels never compared, for
+- **`ignore`** (an argument of `compare` and `matches`, not an option): a mask of pixels never compared, for
   areas expected to change (a date, a timestamp).

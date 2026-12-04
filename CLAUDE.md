@@ -28,6 +28,9 @@ All three must be clean.
 - **No auto-formatter** (no `ruff format`, no Black): Python's indentation is already syntax,
   and hand alignment (e.g. of `=` in a block of assignments) is intentional. Keep the existing
   layout. Don't reflow or "tidy" code that isn't part of the change.
+- **Comments**: few, but one above each step of an algorithm and above each dense NumPy line,
+  saying in plain words what it does. Leave a blank line before each commented step.
+- **Docstrings** close with `"""` on the last line of text, then a blank line before the code.
 - **ruff** is used as a linter only: no `# noqa`. If a rule is wrong for this project, discuss removing it from `pyproject.toml`.
 - Runtime dependencies stay minimal: NumPy and Pillow only.
 - Algorithm tests use small synthetic arrays built inside the test, so each test reads as a spec.

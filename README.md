@@ -143,6 +143,12 @@ lines, changed text, a die that changes bin) must be caught by every setting. Th
 | Noise that looks like dithering or a checkerboard | window rule (the default), or `group_diagonals=False` | Scattered pixels never fill a window. With the connected rule, diagonal neighbours would join them into one big group. |
 | Large or very noisy images, no shift tolerance needed | `method="vectorized"` | Same result as the default scan. The cost depends on the image size, not the number of differences. |
 
+The [timing table](benchmark/timing.md) gives the cost of each option on one 640 x 400 chart.
+The default takes 8 to 86 ms depending on how many pixels differ, and the connected rule is
+the fastest. `text_noise` adds about 20 to 35 ms. `shift_tolerance` is the expensive one:
+each cluster gets its own check, so noisy images take 400 ms or more with a shift of 1, unless
+it is used with the connected rule (40 ms at most).
+
 Two settings deserve care in every context:
 
 - **`color_tolerance`** (default 25, per RGB channel). Anything below it is invisible to every

@@ -278,7 +278,7 @@ COMPARED: dict[str, str] = {
     "SSIM 0.9998": "SSIM 0.9998",
     "clusterdiff default (square 4, strip 1)": "clusterdiff default",
     "clusterdiff group 40 px, 4 neighbours, shift 1": "clusterdiff connected, 40 px",
-    "clusterdiff text noise, shift 1": "clusterdiff text_noise (trade-off)",
+    "clusterdiff text noise, shift 1": "clusterdiff text_noise, shift 1 (trade-off)",
     "clusterdiff strip 4, shift 1": "clusterdiff strip 4 (trade-off)",
 }
 """Benchmark rows shown in the README comparison, and their labels."""
@@ -303,24 +303,51 @@ def benchmark_summary() -> dict[str, dict[str, int]]:
     return summary
 
 
+def benchmark_variants() -> dict[str, dict[str, int]]:
+    """Correct answers per noise variant, for every method of the benchmark's per-variant table."""
+    lines = RESULTS.read_text().splitlines()
+    header = next(line for line in lines if line.startswith("| Variant | Group |"))
+    methods = [cell.strip() for cell in header.strip("|").split("|")][2:]
+    variants: dict[str, dict[str, int]] = {}
+    for line in lines[lines.index(header) + 2 :]:
+        if not line.startswith("| noise: "):
+            continue
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        variants[cells[0].removeprefix("noise: ")] = {
+            m: int(c.split("/")[0]) for m, c in zip(methods, cells[2:], strict=True)
+        }
+    return variants
+
+
+COMPARISON_PANELS: tuple[tuple[str, str | None, int], ...] = (
+    ("Real changes caught (of 140)", None, 140),
+    ("Slight text jitter, 0.2 px (of 50)", "text jitter 0.2 px", 50),
+    ("Heavier text jitter, 0.5 px (of 50)", "text jitter 0.5 px", 50),
+    ("Edges, pixel snapping off (of 50)", "pixel snapping off", 50),
+)
+"""Panel title, noise variant shown (None: real changes caught) and the total."""
+
+
 def comparison() -> None:
-    """Changes caught and anti-aliasing tolerated, per method, read from benchmark/results.md."""
+    """Changes caught, then noise tolerated per kind, per method, read from benchmark/results.md."""
     summary = benchmark_summary()
+    variants = benchmark_variants()
     names = list(COMPARED)
-    caught = [sum(summary[n][g] for g in ("core", "thin line", "marker", "text change")) for n in names]
-    tolerated = [summary[n]["anti-aliasing"] for n in names]
     colours = [CLUSTERDIFF_BLUE if n.startswith("clusterdiff") else OTHER_ORANGE for n in names]
 
-    fig = Figure(figsize=(10, 4.2), dpi=100)
+    fig = Figure(figsize=(13, 4.4), dpi=100)
     canvas = FigureCanvasAgg(fig)
-    panels = ((caught, 140, "Real changes caught (of 140)"), (tolerated, 200, "Anti-aliasing tolerated (of 200)"))
     rows = list(range(len(names)))[::-1]
-    for i, (values, total, title) in enumerate(panels):
-        ax = fig.add_subplot(1, 2, i + 1)
+    for i, (title, variant, total) in enumerate(COMPARISON_PANELS):
+        if variant is None:
+            values = [sum(summary[n][g] for g in ("core", "thin line", "marker", "text change")) for n in names]
+        else:
+            values = [variants[variant][n] for n in names]
+        ax = fig.add_subplot(1, len(COMPARISON_PANELS), i + 1)
         ax.barh(rows, values, height=0.6, color=colours)
         for row, value in zip(rows, values, strict=True):
-            ax.text(value + total * 0.015, row, str(value), va="center", fontsize=9, color=TEXT)
-        ax.set_xlim(0, total * 1.12)
+            ax.text(value + total * 0.02, row, str(value), va="center", fontsize=9, color=TEXT)
+        ax.set_xlim(0, total * 1.18)
         ax.set_yticks(rows)
         ax.set_yticklabels([COMPARED[n] for n in names] if i == 0 else [], fontsize=9, color=TEXT)
         ax.set_title(title, fontsize=10, color=TEXT, loc="left")
@@ -338,7 +365,71 @@ def comparison() -> None:
     canvas.print_png(OUT / "comparison.png")
 
 
+TEXT_AMOUNT = Path(__file__).parent.parent / "benchmark" / "text_amount.md"
+
+TEXT_AMOUNT_SERIES: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
+    ("pixel budget, RMS or SSIM (best of the three)", ("pixel budget 65", "RMS 1.3", "SSIM 0.9998"), OTHER_ORANGE, "o"),
+    ("clusterdiff default", ("clusterdiff default",), CLUSTERDIFF_BLUE, "s"),
+    ("clusterdiff strip 3", ("clusterdiff strip 3",), "#00b894", "^"),
+    ("clusterdiff connected, 40 px", ("clusterdiff connected, 40 px, 4 neighbours",), "#f2a600", "D"),
+    ("clusterdiff text_noise", ("clusterdiff text_noise",), "#ee7fac", "v"),
+)
+"""Label, benchmark columns (the best of them is shown), colour and marker of each line."""
+
+
+def text_amount_tables() -> dict[str, dict[int, dict[str, int]]]:
+    """Per jitter section of benchmark/text_amount.md: labels -> method -> images that matched."""
+    tables: dict[str, dict[int, dict[str, int]]] = {}
+    section = ""
+    header: list[str] = []
+    for line in TEXT_AMOUNT.read_text().splitlines():
+        if line.startswith("## "):
+            section = line[3:]
+            tables[section] = {}
+        elif line.startswith("| Labels |"):
+            header = [cell.strip() for cell in line.strip("|").split("|")]
+        elif line.startswith("| ") and section and not line.startswith("|---"):
+            cells = [cell.strip() for cell in line.strip("|").split("|")]
+            tables[section][int(cells[0])] = {h: int(c) for h, c in zip(header[2:], cells[2:], strict=True)}
+    return tables
+
+
+def text_amount() -> None:
+    """Images that matched, out of 20, as the amount of jittered text grows."""
+    tables = text_amount_tables()
+    fig = Figure(figsize=(10, 3.9), dpi=100)
+    canvas = FigureCanvasAgg(fig)
+    for i, (section, table) in enumerate(tables.items()):
+        ax = fig.add_subplot(1, len(tables), i + 1)
+        labels = sorted(table)
+        for name, columns, colour, marker in TEXT_AMOUNT_SERIES:
+            values = [max(table[n][c] for c in columns) for n in labels]
+            ax.plot(labels, values, color=colour, marker=marker, markersize=6, linewidth=2, label=name)
+        ax.set_xscale("log", base=2)
+        ax.set_xticks(labels)
+        ax.set_xticklabels([str(n) for n in labels])
+        ax.set_ylim(-1, 21)
+        ax.set_yticks([0, 5, 10, 15, 20])
+        ax.set_xlabel("Labels in the image", fontsize=9, color=MUTED)
+        if i == 0:
+            ax.set_ylabel("Images that matched (of 20)", fontsize=9, color=MUTED)
+        ax.set_title(section, fontsize=10, color=TEXT, loc="left")
+        ax.tick_params(colors=MUTED, labelsize=8)
+        ax.grid(axis="y", color="#e6e6e6", linewidth=0.8)
+        ax.set_axisbelow(True)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        for side in ("left", "bottom"):
+            ax.spines[side].set_color("#cccccc")
+    handles, names = fig.axes[0].get_legend_handles_labels()
+    fig.legend(handles, names, loc="lower center", ncol=3, frameon=False, fontsize=9)
+    fig.tight_layout(rect=(0, 0.13, 1, 1))
+    OUT.mkdir(exist_ok=True)
+    canvas.print_png(OUT / "text_amount.png")
+
+
 def main() -> None:
+    text_amount()
     comparison()
     usage()
     window_rule()

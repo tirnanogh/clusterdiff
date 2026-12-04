@@ -9,8 +9,10 @@ rewrite from scratch with Claude Code, measured against other tools on generated
 
 ![One bar 2% taller: the change in red, the rest dimmed](docs/figures/usage_highlight.png)
 
-On the [benchmark](#on-the-benchmark), it caught all 140 real changes while tolerating 55 of 200
-anti-aliasing pairs, against 6 to 10 for a pixel budget, RMS or SSIM tuned on the same images.
+It excels at slight jitter, text that lands a fraction of a pixel elsewhere at each run. On the
+[benchmark](#on-the-benchmark), its connected rule caught all 140 real changes and tolerated
+slight jitter on 47 of 50 charts, where a pixel budget, RMS or SSIM tuned on the same images tolerated 4 to 8. And it
+[does not depend on how much text](#the-amount-of-text) the chart has.
 
 > Status: early. The library, the benchmark and the documentation work. The command line is
 > still a stub.
@@ -32,7 +34,8 @@ work either. Set it low and it fails on noise. Set it high and it lets real chan
 At a previous job, I ported UI tests from TestComplete to Selenium. TestComplete had an image
 comparison built in, with a mask, a tolerance and a pixel budget. Selenium had nothing like it.
 
-I spent a week trying existing tools. The ones I found, ImageMagick included, were built for
+Tests kept failing on differences nobody could see, and that frustrated me. I spent a week
+trying existing tools. The ones I found, ImageMagick included, were built for
 photos. So I wrote my own, and it took a couple of hours. The first version was a pixel budget.
 Depending on the budget, it failed on noise or let real changes through. Testing showed me that
 the noise was scattered and the real changes were solid, and the cluster rule came from that.
@@ -84,8 +87,9 @@ generated images.
 
 - **The rendering noise changes between runs** and you can't pin it: text drawn client-side,
   another machine, another font engine. A pixel budget, RMS and SSIM catch all 140 changes once
-  their threshold is tuned, and then tolerate 6 to 10 of 200 anti-aliasing pairs. clusterdiff's
-  connected rule catches them all too, and tolerated 55.
+  their threshold is tuned, and then tolerate slight text jitter on 4 to 8 charts of 50.
+  clusterdiff's connected rule catches them all too, and tolerated 47. With heavier jitter,
+  `text_noise` or a wider strip still pass, where the whole-image scores pass 2 to 4 of 50.
 - **Text anti-aliasing is what breaks your tests.** The fixes I know are a mask or a higher
   threshold. A mask has to cover every label, tick and legend, and follow them when a chart
   changes. I found that heavy to manage. A higher threshold lets real changes through too.
@@ -155,30 +159,50 @@ offered by jest-image-snapshot). For the budget, RMS and SSIM, I picked the loos
 that still catches all 140 changes, after seeing the results. That favours them: clusterdiff's
 settings were not tuned on these pairs.
 
-![Changes caught and anti-aliasing tolerated, per method](docs/figures/comparison.png)
+![Changes caught, then noise tolerated per kind, per method](docs/figures/comparison.png)
 
-| Method | Changes caught (of 140) | Anti-aliasing tolerated (of 200) | Font engine (of 50) |
-|---|---|---|---|
-| pixelmatch, Playwright defaults | 111 | 13 | 0 |
-| Pixel budget, 65 px | 140 | 6 | 0 |
-| RMS 2 (pytest-mpl's default) | 120 | 35 | 0 |
-| RMS 1.3 | 140 | 10 | 0 |
-| SSIM 0.9998 | 140 | 8 | 0 |
-| clusterdiff default | 140 | 12 | 0 |
-| clusterdiff connected, 40 px, 4 neighbours | 140 | 55 | 0 |
-| clusterdiff `text_noise`, shift 1 (misses changed text) | 120 | 126 | 34 |
-| clusterdiff strip 4 (misses thin lines, 1 marker) | 99 | 200 | 0 |
+Noise tolerated per kind, of 50 pairs each:
+
+| Method | Changes caught (of 140) | Text jitter 0.2 px | Text jitter 0.5 px | Sub-pixel shift | Pixel snapping | Font engine |
+|---|---|---|---|---|---|---|
+| pixelmatch, Playwright defaults | 111 | 11 | 2 | 0 | 0 | 0 |
+| Pixel budget, 65 px | 140 | 4 | 2 | 0 | 0 | 0 |
+| RMS 2 (pytest-mpl's default) | 120 | 31 | 4 | 0 | 0 | 0 |
+| RMS 1.3 | 140 | 8 | 2 | 0 | 0 | 0 |
+| SSIM 0.9998 | 140 | 6 | 2 | 0 | 0 | 0 |
+| clusterdiff default | 140 | 10 | 2 | 0 | 0 | 0 |
+| clusterdiff connected, 40 px, 4 neighbours | 140 | 47 | 8 | 0 | 0 | 0 |
+| clusterdiff `text_noise`, shift 1 (misses changed text) | 120 | 50 | 50 | 26 | 0 | 34 |
+| clusterdiff strip 4 (misses thin lines, 1 marker) | 99 | 50 | 50 | 50 | 50 | 0 |
 
 With a threshold tuned on the images, a whole-image score catches everything and tolerates
-about as little noise as clusterdiff's default. Two things set them apart:
+about as much as clusterdiff's default: a little slight jitter, nothing else. Three things set
+them apart:
 
 - **The threshold depends on the image.** The margins are thin: SSIM 0.9998 fails, and a die
   that changed bin scores up to 0.99973. RMS also shrinks with image size: the same 66 px text
   change scores 2.25 on these 640 x 400 charts, and half that on an image four times larger.
   clusterdiff's rules are sizes in pixels (a 4 x 4 square, a 40 px group), the same on any image.
-- **Shape tolerates more.** Judging the shape of the differences, clusterdiff tolerated 55 of
-  200 anti-aliasing pairs while still catching every change. With a known trade-off, it goes
-  much further: all 200 anti-aliasing pairs when thin lines and markers do not matter.
+- **Shape tolerates more.** Judging the shape of the differences, clusterdiff's connected rule
+  tolerated slight jitter on 47 of 50 charts while still catching every change. With a known
+  trade-off, it goes much further. `text_noise` tolerated every jittered chart, heavy jitter
+  included, and strip 4 every kind of noise in the table except a new font engine. On heavy jitter, the
+  whole-image scores tolerated 2 to 4 of 50.
+- **The amount of text does not matter.** See below.
+
+### The amount of text
+
+A whole-image score adds up the differences. The same jitter on more text gives a higher score,
+until it crosses any threshold. The cluster rule judges each spot on its own. On images of 5 to
+80 jittered labels ([details](benchmark/text_amount.md)), with slight jitter (0.2 px), strip 3,
+the connected rule and `text_noise` matched 18 to 20 images of 20 at every amount of text. The
+pixel budget, RMS and SSIM matched none from 20 labels on. With heavier jitter (0.5 px), the
+cluster rules degrade as text grows, each label being one more chance to form a cluster, but
+`text_noise` still matched 16 of 20 at 80 labels, and the whole-image scores none at all.
+
+![Images that matched, out of 20, as the amount of jittered text grows](docs/figures/text_amount.png)
+
+This is why I built it. Strip 3 is the width I set on my noisiest charts.
 
 One more case is left out of the table, because none of the other methods tries to handle it:
 the whole image moved by 1 px (a margin, a scrollbar, another browser). Every pixel with
@@ -192,7 +216,7 @@ group, and stays under 40 ms with the shift check ([timing](benchmark/timing.md)
 
 `text_noise` is the exception, which is why its row includes the shift: redrawn text partly
 moves as a block, so the shift check forgives more of it. Without it, `text_noise` tolerated
-100 of 200 anti-aliasing pairs and none of the font-engine pairs.
+all the text jitter but none of the sub-pixel shifts or font-engine pairs.
 
 The colour check itself is a plain difference per RGB channel, on purpose. It catches a removed
 light grid line and a die that changed bin, which pixelmatch's perceptual distance misses (0 of
@@ -221,12 +245,12 @@ type and have their own rows.
 
 | Context | Options | Why |
 |---|---|---|
-| Same renderer every run, no expected noise | the defaults: `Options()` | Strictest setting: a 1 px strip catches even a missing grid line. Caught all 140 changes, but tolerated almost no noise (12 of 300 pairs). |
+| Same renderer every run, no expected noise | the defaults: `Options()` | Strictest setting: a 1 px strip catches even a missing grid line. Caught all 140 changes, but tolerated little noise (slight jitter on 10 of 50 charts, nothing else). |
 | Charts with thin lines that matter, rendered with small shifts | `shift_tolerance=1` | The default 1 px strip still catches a missing grid line, and the shift check forgives a line that only moved by 1 px. Caught all 140 changes and tolerated the whole image moving by 1 px (50 of 50). |
-| Small curved shapes (markers, dots, icons), or the most noise tolerated without giving anything up | `cluster_rule="connected", min_group_pixels=40, group_diagonals=False, shift_tolerance=1` | Judges a change by its size, not its shape, so a ring or a removed marker is caught even though no straight strip fits in it. Caught all 140 changes and, of the 96 settings in the [option sweep](benchmark/sweep.md), tolerated the most anti-aliasing noise while doing so (55 of 200 pairs, all of them small text jitter, against 12 for the default). Unlike `text_noise`, it still catches changed text. Lower `min_group_pixels` if a change that matters can be smaller than 40 pixels. |
+| Small curved shapes (markers, dots, icons), or the most noise tolerated without giving anything up | `cluster_rule="connected", min_group_pixels=40, group_diagonals=False, shift_tolerance=1` | Judges a change by its size, not its shape, so a ring or a removed marker is caught even though no straight strip fits in it. Caught all 140 changes and, of the 96 settings in the [option sweep](benchmark/sweep.md), tolerated the most noise while doing so: slight text jitter on 47 of 50 charts, against 10 for the default. Like every setting that catches everything, it tolerates no edge noise. Unlike `text_noise`, it still catches changed text. Lower `min_group_pixels` if a change that matters can be smaller than 40 pixels. |
 | Same image could shift by a pixel (a different browser, a margin or a scrollbar) | add `shift_tolerance=1` to any setting | Content that moved as a whole is forgiven, content that changed is not. |
-| Renderers that blend edges differently (pixel snapping, sub-pixel positions), or coloured text that `text_noise` cannot forgive | `strip_width=4, shift_tolerance=1` | A trade-off: tolerated all 200 anti-aliasing pairs, against 55 at best for a setting that catches everything, **but missed every removed 1 px line (0 of 40) and one marker of 10.** A marker is crossed by its own line, so a removed one leaves a ring with gaps that a 4 px strip may not fit in. Use it only where thin lines and markers cannot regress on their own, or check them another way, as elements when the chart has them. |
-| Text whose anti-aliasing changes between runs (a chart drawn client-side, another font engine) and cannot be pinned | `text_noise=True, shift_tolerance=1` | Ignores text: every grey-to-grey change is forgiven, except on a straight run of 16 px or more, so a removed grid line or axis is still caught. Tolerated all the text jitter (100 of 100), 126 of 200 anti-aliasing pairs in all and 34 of 50 font-engine changes, and caught every non-text change (120 of 120). **Changed text is not caught**: check the text that matters as text (DOM or OCR). |
+| Renderers that blend edges differently (pixel snapping, sub-pixel positions), or coloured text that `text_noise` cannot forgive | `strip_width=4, shift_tolerance=1` | A trade-off: tolerated every jitter, sub-pixel shift and pixel snapping pair, where no setting that catches everything tolerates any edge noise, **but missed every removed 1 px line (0 of 40) and one marker of 10.** A marker is crossed by its own line, so a removed one leaves a ring with gaps that a 4 px strip may not fit in. Use it only where thin lines and markers cannot regress on their own, or check them another way, as elements when the chart has them. |
+| Text whose anti-aliasing changes between runs (a chart drawn client-side, another font engine) and cannot be pinned | `text_noise=True, shift_tolerance=1` | Ignores text: every grey-to-grey change is forgiven, except on a straight run of 16 px or more, so a removed grid line or axis is still caught. Tolerated all the text jitter (100 of 100), heavy jitter included, 26 of 50 sub-pixel shifts and 34 of 50 font-engine changes, and caught every non-text change (120 of 120). **Changed text is not caught**: check the text that matters as text (DOM or OCR). |
 | Wafer maps or grids with very small cells (under about 5 px) | `square=2` | A die drawn with its border has only about 3 x 3 pixels of colour, too small for the default 4 x 4 square (0 of 10 caught). A square of 2 caught all 10 and still caught all 140 changes. |
 | Colours on a gradient scale (parameter maps, heat maps) | `color_tolerance=10` | Neighbouring values have close colours: at 25, only 2 of 30 small steps (3 to 10% of the scale) were caught. At 10, 20 of 30, and still all 140 changes. |
 | Noise that looks like dithering or a checkerboard | window rule (the default), or `group_diagonals=False` | Scattered pixels never fill a window. With the connected rule, diagonal neighbours would join them into one big group. |

@@ -18,7 +18,7 @@ SETTINGS: dict[str, Options] = {
     "default (scan)": Options(),
     'method="vectorized"': Options(method="vectorized"),
     "strip_width=3": Options(strip_width=3),
-    "grey_tolerance=200": Options(grey_tolerance=200),
+    "text_noise=True": Options(text_noise=True),
     "shift_tolerance=1": Options(shift_tolerance=1),
     "shift_tolerance=2": Options(shift_tolerance=2),
     'cluster_rule="connected"': Options(cluster_rule="connected"),

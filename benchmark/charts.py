@@ -15,6 +15,8 @@ import matplotlib as mpl
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
+from matplotlib.text import Text
+from matplotlib.transforms import Affine2D
 from matplotlib.typing import LegendLocType, RcKeyType
 
 from clusterdiff.compare import RGBImage
@@ -41,6 +43,7 @@ class Chart:
     """Index of a point of series A drawn without its marker (lines only)."""
     hidden_grid_line: int | None = None
     """Index of a horizontal grid line left out."""
+    left_axis_line: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +56,11 @@ class Rendering:
     """Shift of the plot area, in pixels (a fraction moves every anti-aliased edge)."""
     shift_whole_image: bool = False
     """Move the whole image 1 px right and down."""
+    text_jitter: float = 0.0
+    """Move each text item by a random offset of up to this many pixels, or leave it in place
+    (one item in two), as a chart drawn client-side can between two loads of the same page."""
+    jitter_seed: int = 0
+    """Seed of those random offsets, so each chart jitters differently but reproducibly."""
 
 
 def base_chart(kind: Kind, seed: int) -> Chart:
@@ -87,10 +95,14 @@ def render(chart: Chart, rendering: Rendering = Rendering()) -> RGBImage:
         ax.legend(loc=chart.legend_loc)
         ax.yaxis.grid(True, linewidth=1, color="0.85")
         ax.set_axisbelow(True)
+        ax.spines["left"].set_visible(chart.left_axis_line)
         if chart.hidden_grid_line is not None:
             ax.yaxis.get_gridlines()[chart.hidden_grid_line].set_visible(False)
 
         canvas.draw()
+        if rendering.text_jitter:
+            jitter_text(fig, rendering.text_jitter, rendering.jitter_seed)
+            canvas.draw()
         image = np.asarray(canvas.buffer_rgba())[:, :, :3].astype(np.uint8)
 
     if rendering.shift_whole_image:
@@ -100,11 +112,23 @@ def render(chart: Chart, rendering: Rendering = Rendering()) -> RGBImage:
     return image
 
 
+def jitter_text(fig: Figure, amount: float, seed: int) -> None:
+    """Offset the texts of an already drawn ``fig`` (tick labels exist only after a first draw)."""
+    rng = np.random.default_rng(seed)
+    for text in fig.findobj(Text):
+        if rng.random() < 0.5:
+            continue
+        dx, dy = rng.uniform(-amount, amount, 2)
+        text.set_transform(text.get_transform() + Affine2D().translate(dx, dy))
+
+
 NOISE: dict[str, Rendering] = {
     "font hinting off": Rendering(hinting="no_hinting"),
     "pixel snapping off": Rendering(pixel_snapping=False),
     "plot shifted 0.3 px": Rendering(subpixel_offset=0.3),
     "whole image shifted 1 px": Rendering(shift_whole_image=True),
+    "text jitter 0.2 px": Rendering(text_jitter=0.2),
+    "text jitter 0.5 px": Rendering(text_jitter=0.5),
 }
 
 
@@ -134,6 +158,7 @@ REGRESSIONS: dict[str, Callable[[Chart], Chart]] = {
     "series colour changed": lambda c: replace(c, color_b="tab:red"),
     "missing marker": _hide_marker,
     "missing grid line": lambda c: replace(c, hidden_grid_line=3),
+    "missing axis line": lambda c: replace(c, left_axis_line=False),
 }
 """Real changes. "missing marker" only applies to line charts."""
 

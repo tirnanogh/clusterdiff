@@ -31,6 +31,8 @@ All three must be clean.
 - **Comments**: few, but one above each step of an algorithm and above each dense NumPy line,
   saying in plain words what it does. Leave a blank line before each commented step.
 - **Docstrings** close with `"""` on the last line of text, then a blank line before the code.
+- **Plain types**: `dict`, `list` and `tuple` in annotations, not `Mapping`, `Sequence` or `Iterable`.
+  Keep it simple even if a caller sometimes needs to annotate. `Callable` and `Iterator` are fine.
 - **ruff** is used as a linter only: no `# noqa`. If a rule is wrong for this project, discuss removing it from `pyproject.toml`.
 - Runtime dependencies stay minimal: NumPy and Pillow only.
 - Algorithm tests use small synthetic arrays built inside the test, so each test reads as a spec.

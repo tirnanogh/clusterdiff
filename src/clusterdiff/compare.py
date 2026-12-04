@@ -39,7 +39,7 @@ same result:
     differ. Use it for large or very noisy images (tens of thousands of differing pixels),
     where the scan becomes slower."""
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Literal
 
@@ -385,7 +385,7 @@ def _same(a: RGBImage, b: RGBImage, color_tolerance: int) -> bool:
 
 
 def clusters_scan(
-    diff: BoolMask, windows: Sequence[Window], forgive: Callable[[int, int, int, int], bool] | None = None
+    diff: BoolMask, windows: list[Window], forgive: Callable[[int, int, int, int], bool] | None = None
 ) -> BoolMask:
     """Pixels covered by a window full of differences, found pixel by pixel.
 
@@ -403,7 +403,7 @@ def clusters_scan(
 
 
 def find_windows(
-    diff: BoolMask, windows: Sequence[Window], forgive: Callable[[int, int, int, int], bool] | None = None
+    diff: BoolMask, windows: list[Window], forgive: Callable[[int, int, int, int], bool] | None = None
 ) -> Iterator[tuple[int, int, int, int]]:
     """Each window full of differences, as (top, left, height, width), as soon as it is found.
 
@@ -503,7 +503,7 @@ def connected_groups(mask: BoolMask, diagonals: bool = True) -> Iterator[list[tu
         yield group
 
 
-def clusters_vectorized(diff: BoolMask, windows: Sequence[Window]) -> BoolMask:
+def clusters_vectorized(diff: BoolMask, windows: list[Window]) -> BoolMask:
     """Pixels covered by a window full of differences, found for all positions at once."""
 
     clusters = np.zeros_like(diff)
@@ -563,12 +563,12 @@ def _window_sums(mask: BoolMask, win_h: int, win_w: int) -> NDArray[np.int64]:
     )
 
 
-def _windows(opts: Options) -> tuple[Window, ...]:
-    return (
+def _windows(opts: Options) -> list[Window]:
+    return [
         (opts.square, opts.square),
         (opts.strip_width, opts.strip_length),  # horizontal strip
         (opts.strip_length, opts.strip_width),  # vertical strip
-    )
+    ]
 
 
 def _check_image(image: RGBImage, name: str) -> None:

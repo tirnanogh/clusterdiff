@@ -10,7 +10,7 @@ on its own pairs, the methods differ in kind, not in strength.
 
 The difficulty depends on the panel: it is relative to these methods, not absolute."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from math import sqrt
 from statistics import fmean
 
@@ -46,7 +46,7 @@ type Rated = tuple[str, str, list[bool]]
 """A pair's variant, its image kind, and for each method of the panel whether it was wrong."""
 
 
-def difficulty(wrong: Sequence[bool]) -> float:
+def difficulty(wrong: list[bool]) -> float:
     return sum(wrong) / len(wrong)
 
 
@@ -54,7 +54,7 @@ def in_bin(d: float, low: float, high: float) -> bool:
     return low - 1e-9 <= d <= high + 1e-9
 
 
-def explained(rated: Sequence[Rated], key: Callable[[Rated], str]) -> float:
+def explained(rated: list[Rated], key: Callable[[Rated], str]) -> float:
     """Share of the variance of difficulty explained by ``key`` (eta squared)."""
 
     ds = [difficulty(r[2]) for r in rated]
@@ -67,7 +67,7 @@ def explained(rated: Sequence[Rated], key: Callable[[Rated], str]) -> float:
     return between / total if total else 0.0
 
 
-def phi(a: Sequence[bool], b: Sequence[bool]) -> float | None:
+def phi(a: list[bool], b: list[bool]) -> float | None:
     """Correlation of two methods' errors. None when one is never or always wrong."""
 
     n = len(a)

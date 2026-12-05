@@ -28,6 +28,8 @@ All three must be clean.
 - **No auto-formatter** (no `ruff format`, no Black): Python's indentation is already syntax,
   and hand alignment (e.g. of `=` in a block of assignments) is intentional. Keep the existing
   layout. Don't reflow or "tidy" code that isn't part of the change.
+- **The why goes above the function**: each docstring says what the function does, then why,
+  in a line or two, when the choice isn't obvious. The why is what the code can't tell.
 - **Comments**: few, but one above each step of an algorithm and above each dense NumPy line,
   saying in plain words what it does. Leave a blank line before each commented step.
 - **Docstrings** close with `"""` on the last line of text, then a blank line before the code.

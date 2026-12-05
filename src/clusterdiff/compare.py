@@ -272,6 +272,11 @@ class _Prepared:
 
 
 def _prepare(reference: RGBImage, current: RGBImage, opts: Options, ignore: BoolMask | None) -> _Prepared:
+    """Crop both images to the area they share, then find the differences left to judge.
+
+    Why crop: ``size_tolerance`` lets the sizes differ by a few pixels, and everything after
+    this needs equal shapes."""
+
     _check_image(reference, "reference")
     _check_image(current, "current")
 
@@ -300,7 +305,10 @@ GREY_SPREAD = 16
 
 
 def diff_mask(a: RGBImage, b: RGBImage, color_tolerance: int) -> BoolMask:
-    """Pixels where any channel differs by more than ``color_tolerance``."""
+    """Pixels where any channel differs by more than ``color_tolerance``.
+
+    Why the largest channel: a change in one channel alone (red to orange) counts in full, like
+    the original's per-channel check."""
 
     # int16 so that the subtraction cannot wrap around like uint8 would.
     # Then the largest change of R, G and B, per pixel.
@@ -319,7 +327,10 @@ def text_noise(a: RGBImage, b: RGBImage, diff: BoolMask, line_guard: int) -> Boo
     """Differing pixels taken as text noise (see ``Options.text_noise``).
 
     Grey in both images, and not on a horizontal or vertical run of ``line_guard`` differing
-    pixels: such a run is a line (grid, axis, border), never a glyph."""
+    pixels: such a run is a line (grid, axis, border), never a glyph.
+
+    Why grey: it's a shortcut aimed at black text, which is what the images this library targets
+    use. It isn't a general text detector."""
 
     # grey in the reference and in the current image
     both_grey = is_grey(a.astype(np.int16)) & is_grey(b.astype(np.int16))
@@ -347,7 +358,11 @@ def window_moved(
     * A line moved by 1 px: both match at that offset, so it is forgiven.
     * A line removed: the reference line has no match at any offset in the current image.
     * A line added: the current line has no match at any offset in the reference.
-    * A "4" changed into an "8": no single offset turns one into the other."""
+    * A "4" changed into an "8": no single offset turns one into the other.
+
+    Why one offset for the whole window: if each pixel could look for its own match nearby, a
+    changed digit would pass. Why both directions: checking only one way forgives an added line,
+    because the blank reference window finds a blank spot 1 px away."""
 
     top, left, win_h, win_w = box
     height, width = reference.shape[:2]
@@ -441,7 +456,10 @@ def clusters_connected(
     """Pixels of connected groups of at least ``min_pixels`` differing pixels.
 
     ``forgive(top, left, height, width)``, if given, can excuse a group, judged on its
-    bounding box (see ``Options.shift_tolerance``)."""
+    bounding box (see ``Options.shift_tolerance``).
+
+    Why the bounding box: the shift check can then treat a group like any other window, the
+    same as the square and strips."""
 
     clusters = np.zeros_like(diff)
     for group in find_groups(diff, min_pixels, forgive, diagonals):

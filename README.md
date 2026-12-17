@@ -1,5 +1,7 @@
 # clusterdiff
 
+[![CI](https://github.com/tirnanogh/clusterdiff/actions/workflows/ci.yml/badge.svg)](https://github.com/tirnanogh/clusterdiff/actions/workflows/ci.yml)
+
 **Image comparison for visual regression testing of generated images (charts, diagrams, rendered
 UIs): it ignores anti-aliasing noise but catches real changes.**
 

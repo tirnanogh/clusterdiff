@@ -484,13 +484,13 @@ Prefer not to install anything? The repo also ships an optional **devcontainer**
 
 | Tool | Role | Why this one |
 |---|---|---|
-| [uv](https://docs.astral.sh/uv/) | Python versions, virtualenv, dependencies, lockfile, builds | One fast tool instead of pyenv + pip + venv + pip-tools. Dependencies are declared, readable, in `pyproject.toml`. As a library, users get versions from those ranges, so the lock file stays local and CI tests what users get. |
+| [uv](https://docs.astral.sh/uv/) | Python versions, virtualenv, dependencies, lockfile, builds | One fast tool instead of pyenv + pip + venv + pip-tools. Dependencies are declared, readable, in `pyproject.toml`. As a library, users get versions from those ranges. The lock file only pins CI, and it's committed so Renovate can propose each update. |
 | [NumPy](https://numpy.org/) | Pixel arrays and colour difference | The colour check runs on every pixel at once. Cluster search has two methods: a plain pixel-by-pixel scan (default, easy to read, fast enough for typical chart sizes) and a fully vectorized summed-area-table version for large or very noisy images. |
 | [Pillow](https://python-pillow.github.io/) | Reading and writing PNGs | The standard Python imaging library. Used only for I/O. |
 | [ruff](https://docs.astral.sh/ruff/) | Linter, bug rules only | Catches the bug patterns pyright does not: bare `except`, mutable default arguments, loop variables captured in closures, `raise` without `from`. No style rules and a **no `# noqa`** policy, so a failure always means a likely bug. No auto-formatter: Python's indentation is already syntax, and hand alignment is kept on purpose. |
 | [pyright](https://microsoft.github.io/pyright/) (strict) | Static type checking | Strict mode from the first line: every function fully typed, no implicit `Any`. Image arrays are typed `NDArray[np.uint8]`. Same engine as VS Code's Pylance, so the editor and CI agree. |
 | [pytest](https://docs.pytest.org/) | Tests | Algorithm tests use tiny synthetic arrays written in the test itself, so the tests read as documentation. |
-| GitHub Actions | CI | Lint, types and tests on Python 3.12 to 3.14. |
+| GitHub Actions and Renovate | CI and dependency updates | Lint, types, tests on Python 3.12 to 3.14 and a check for known vulnerabilities on every build. Updates come from Renovate. Both are shared with my other projects through [python-ci](https://github.com/tirnanogh/python-ci). |
 | Devcontainer (optional) | Zero-install environment | For Codespaces, remote work or a quick try. Day-to-day work happens on a normal machine with one's own tools. The toolchain is declared in `pyproject.toml` and `.python-version`, not in the container. |
 | [Claude Code](https://docs.claude.com/en/docs/claude-code) | AI pair programmer | Project conventions for it live in [`CLAUDE.md`](CLAUDE.md). |
 

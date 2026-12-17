@@ -42,3 +42,4 @@ working with Claude Code on this version, mine and the AI's.
 - **Results challenged, not trusted.** When the comparison table credited the shift check for
   noise it did not change, I questioned it, and it was measured again and fixed. Every number in
   this README was measured or counted, and claims I could not back were cut.
+

@@ -434,7 +434,8 @@ years on thousands of charts. It is a colour check per channel, then each differ
 checked as the corner of a square and two strips, stopping at the first one that is full. The
 default scan in this version is still that algorithm.
 
-For this version, I set the direction and Claude Code wrote most of the code. The newer options
+For this version, I set the direction and Claude Code wrote most of the code. The context I
+give it, the project's rules and how I review, is in [CLAUDE.md](CLAUDE.md). The newer options
 started as my ideas. They forgive a cluster that only moved, judge a change by its number of
 pixels instead of its shape, choose whether diagonal neighbours belong to the same group, and
 ignore text noise while keeping lines. Claude Code turned them into algorithms, built the

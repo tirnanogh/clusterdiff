@@ -3,20 +3,18 @@
 [![CI](https://github.com/tirnanogh/clusterdiff/actions/workflows/ci.yml/badge.svg)](https://github.com/tirnanogh/clusterdiff/actions/workflows/ci.yml)
 
 **Image comparison for visual regression testing of generated images (charts, diagrams, rendered
-UIs): it ignores anti-aliasing noise but catches real changes.**
+UIs) that ignores anti-aliasing noise but catches real changes.**
 
 I built the first version years ago at a previous job, and it ran for years. This one is a
 rewrite from scratch with Claude Code, measured against other tools on generated charts.
 [How it was built](#how-it-was-built) says which choices were mine and which were the AI's.
 
-![One bar 2% taller: the change in red, the rest dimmed](docs/figures/usage_highlight.png)
+![A whole chart with its text redrawn 0.2 px away and one bar 2% taller. The bar is red, the jittered text amber, the rest dimmed](docs/figures/hero.png)
 
 It excels at slight jitter, text that lands a fraction of a pixel elsewhere at each run. On the
 [benchmark](#on-the-benchmark), its connected rule tolerated slight jitter on 47 of 50 charts and
-caught every changed value, line, marker and tick label. A pixel budget, RMS or SSIM tuned to
-give up as much tolerated 8 at most. Those 8 come from my test charts having little text. On
-images with 20 labels or more, the whole-image scores tolerated none, and the connected rule
-still 18 to 20 of 20. It [does not depend on how much text](#the-amount-of-text) the chart has.
+caught every changed value, line, marker and tick label. It
+[does not depend on how much text](#the-amount-of-text) the chart has.
 
 One limit to know first. A single changed character in small text is about the size of the
 jitter, so a setting that tolerates jitter can miss it. If your images must catch that, a

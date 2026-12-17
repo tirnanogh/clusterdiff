@@ -19,7 +19,7 @@ from numpy.typing import NDArray
 from benchmark.charts import NOISE, REGRESSIONS, base_chart, render
 from benchmark.wafers import WAFER_REGRESSIONS, base_wafer, render_wafer
 from clusterdiff.compare import Options, RGBImage, compare, diff_mask
-from clusterdiff.highlight import highlight
+from clusterdiff.highlight import AMBER, RED, highlight
 
 OUT = Path(__file__).parent / "figures"
 
@@ -268,15 +268,41 @@ def text_noise() -> None:
     figure("text_noise_changed_text", "real change", reference, renamed, settings, box=tick_area)
 
 
-def usage() -> None:
-    """The README's first example: one bar 2% taller, and what highlight() shows."""
+HERO_OPTIONS = Options(cluster_rule="connected", min_group_pixels=40, group_diagonals=False, shift_tolerance=1)
+"""The setting the README's opening cites: connected 40 px, 4 neighbours, shift 1."""
+
+
+def hero() -> None:
+    """The README's first figure: a whole chart with text jitter and one bar 2% taller.
+
+    It shows both halves of the claim in one image: the jittered text is tolerated, the bar
+    is caught. The jitter is the benchmark's own 0.2 px variant, no seed picked."""
 
     chart = base_chart("bars", 0)
     reference = render(chart)
-    current = render(REGRESSIONS["value +2%"](chart))
-    ys, xs = np.nonzero(diff_mask(reference, current, 0))
-    top, left = int(ys.mean()) - 30, int(xs.mean()) - 60
-    figure("usage_highlight", "real change", reference, current, {"Default": Options()}, box=(top, left, 60, 120))
+    current = render(REGRESSIONS["value +2%"](chart), NOISE["text jitter 0.2 px"])
+    image, matches = seen(reference, current, HERO_OPTIONS)
+    assert not matches, "the taller bar must fail the comparison"
+
+    fig = Figure(figsize=(8, 5.6), dpi=100)
+    canvas = FigureCanvasAgg(fig)
+    ax = fig.add_axes((0.02, 0.1, 0.96, 0.84))
+    ax.imshow(image, interpolation="nearest")
+    ax.set_xticks([])
+    ax.set_yticks([])
+    for spine in ax.spines.values():
+        spine.set_edgecolor("#bbbbbb")
+    ax.set_title("Text redrawn 0.2 px away and one bar 2% taller, as the connected rule sees them", fontsize=11, color=TEXT)
+
+    # Legend colours are the ones highlight() paints, written as hex for matplotlib
+    handles = [
+        Patch(color="#{:02x}{:02x}{:02x}".format(*RED), label="real change, the test fails"),
+        Patch(color="#{:02x}{:02x}{:02x}".format(*AMBER), label="text jitter, tolerated"),
+        Patch(color="#e2e2e2", label="unchanged"),
+    ]
+    fig.legend(handles=handles, loc="lower center", ncol=3, frameon=False, fontsize=10)
+    OUT.mkdir(exist_ok=True)
+    canvas.print_png(OUT / "hero.png")
 
 
 RESULTS = Path(__file__).parent.parent / "benchmark" / "results.md"
@@ -448,7 +474,7 @@ def text_amount() -> None:
 def main() -> None:
     text_amount()
     comparison()
-    usage()
+    hero()
     window_rule()
     strip_width()
     color_tolerance()

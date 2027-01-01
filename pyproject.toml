@@ -83,3 +83,8 @@ reportUnknownMemberType = false
 testpaths = ["tests"]
 addopts = ["--strict-markers", "--strict-config"]
 xfail_strict = true
+
+[[tool.python-ci.audit.ignore]]
+id = "CVE-2026-137940"
+reason = "clusterdiff never calls PIL.ImageMath, which the bug needs. Fix is planned for Pillow 13.1.0."
+until = 2027-01-03
